@@ -6,15 +6,26 @@ fs.mkdirSync(pkgDir, { recursive: true });
 
 const pluginJava = `package com.altumpaper.app;
 
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
 import android.print.PrintAttributes;
 import android.print.PrintDocumentAdapter;
 import android.print.PrintManager;
+import android.provider.MediaStore;
+import android.util.Base64;
 import android.webkit.WebView;
+import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
 
 @CapacitorPlugin(name = "NativePrint")
 public class NativePrintPlugin extends Plugin {
@@ -46,6 +57,57 @@ public class NativePrintPlugin extends Plugin {
             }
         });
     }
+
+    @PluginMethod
+    public void savePdfToDownloads(PluginCall call) {
+        String fileName = call.getString("fileName", "AltumPaper_Exam.pdf");
+        String base64Data = call.getString("base64Data");
+        if (base64Data == null || base64Data.isEmpty()) {
+            call.reject("Missing PDF data");
+            return;
+        }
+
+        try {
+            byte[] pdfBytes = Base64.decode(base64Data, Base64.DEFAULT);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
+                values.put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf");
+                values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+
+                ContentResolver resolver = getContext().getContentResolver();
+                Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (uri == null) {
+                    call.reject("Could not create file in Downloads");
+                    return;
+                }
+                try (OutputStream out = resolver.openOutputStream(uri)) {
+                    if (out == null) {
+                        call.reject("Could not open Downloads stream");
+                        return;
+                    }
+                    out.write(pdfBytes);
+                    out.flush();
+                }
+            } else {
+                File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                if (!dir.exists()) {
+                    dir.mkdirs();
+                }
+                File outFile = new File(dir, fileName);
+                try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                    fos.write(pdfBytes);
+                    fos.flush();
+                }
+            }
+
+            JSObject ret = new JSObject();
+            ret.put("savedPath", "Downloads/" + fileName);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("Failed to save PDF: " + e.getMessage());
+        }
+    }
 }
 `;
 
@@ -65,4 +127,4 @@ public class MainActivity extends BridgeActivity {
 
 fs.writeFileSync(path.join(pkgDir, 'NativePrintPlugin.java'), pluginJava, 'utf8');
 fs.writeFileSync(path.join(pkgDir, 'MainActivity.java'), mainActivityJava, 'utf8');
-console.log('Patched Android NativePrintPlugin & MainActivity successfully.');
+console.log('Patched Android NativePrintPlugin (Print + Direct Downloads Save) successfully.');
