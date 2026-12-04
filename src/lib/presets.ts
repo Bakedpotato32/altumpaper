@@ -1,0 +1,161 @@
+import { BlueprintRow, ExamPaper, LayoutSettings, PaperMeta, SchoolPreset } from './types';
+
+export const DEFAULT_SCHOOLS: SchoolPreset[] = [
+  {
+    id: 'school-winners',
+    name: "WINNER'S ACADEMY",
+    address: 'Mahuli, Sant Kabir Nagar (U.P.)',
+    tagline: 'English Medium',
+    defaultLanguage: 'en',
+  },
+  {
+    id: 'school-santkabir',
+    name: 'संत कबीर उच्चतर माध्यमिक विद्यालय',
+    address: 'महुली, संत कबीर नगर (उ.प्र.)',
+    tagline: 'Sant Kabir HS School (Hindi Medium)',
+    defaultLanguage: 'hi',
+  },
+];
+
+export const EXAM_PRESETS = [
+  'Unit Test - 1',
+  'Unit Test - 2',
+  'Half-Yearly Examination',
+  'Annual Examination',
+  'Pre-Board Examination',
+  'Weekly Class Test',
+];
+
+export const DEFAULT_LAYOUT: LayoutSettings = {
+  fontSize: 10.5,
+  lineHeight: 1.32,
+  marginMm: 8,
+  columns: 1,
+  twoUp: false,
+  mcqColumns: 2,
+  fontFamily: 'sans',
+  showBorder: true,
+  showMarksBadge: true,
+  compactHeader: false,
+  showAnswerKey: false,
+};
+
+export const DEFAULT_BLUEPRINT: BlueprintRow[] = [
+  { id: 'bp-1', type: 'mcq', label: 'Multiple Choice Questions (MCQ)', count: 5, marksEach: 1 },
+  { id: 'bp-2', type: 'fill', label: 'Fill in the Blanks', count: 4, marksEach: 1 },
+  { id: 'bp-3', type: 'short', label: 'Short Answer Questions', count: 4, marksEach: 2 },
+  { id: 'bp-4', type: 'long', label: 'Long Answer Questions', count: 1, marksEach: 3 },
+];
+
+export const DEFAULT_META: PaperMeta = {
+  schoolName: DEFAULT_SCHOOLS[0].name,
+  address: DEFAULT_SCHOOLS[0].address,
+  tagline: DEFAULT_SCHOOLS[0].tagline || '',
+  examName: 'Unit Test - 2',
+  session: '2026-27',
+  className: 'Class 7',
+  subject: 'Science',
+  time: '1 Hr',
+  maxMarks: 20,
+  date: '',
+  language: 'en',
+  instructions: ['All questions are compulsory.', 'Marks are indicated against each question.'],
+};
+
+export function createDemoPaper(): ExamPaper {
+  return {
+    id: 'paper-demo-' + Date.now(),
+    updatedAt: Date.now(),
+    meta: { ...DEFAULT_META },
+    layout: { ...DEFAULT_LAYOUT },
+    sections: [
+      {
+        id: 'sec-a',
+        title: 'Section A — Objective Questions',
+        instruction: 'Tick the correct option.',
+        questions: [
+          {
+            id: 'q-1',
+            type: 'mcq',
+            text: 'Which acid is found in ant sting?',
+            marks: 1,
+            options: ['Formic acid', 'Acetic acid', 'Citric acid', 'Lactic acid'],
+            answer: '(a) Formic acid',
+          },
+          {
+            id: 'q-2',
+            type: 'mcq',
+            text: 'Solve for $x$: $2x + 5 = 15$',
+            marks: 1,
+            options: ['$x = 4$', '$x = 5$', '$x = 6$', '$x = 10$'],
+            answer: '(b) $x = 5$',
+          },
+          {
+            id: 'q-3',
+            type: 'fill',
+            text: 'The normal temperature of a healthy human body is _______ °C.',
+            marks: 1,
+            answer: '37',
+          },
+          {
+            id: 'q-4',
+            type: 'tf',
+            text: 'Rusting of iron is a chemical change.',
+            marks: 1,
+            answer: 'True',
+          },
+        ],
+      },
+      {
+        id: 'sec-b',
+        title: 'Section B — Match the Following',
+        questions: [
+          {
+            id: 'q-5',
+            type: 'match',
+            text: 'Match Column A with Column B:',
+            marks: 4,
+            matchPairs: [
+              { left: 'Chlorophyll', right: 'Leaf' },
+              { left: 'Nitrogen', right: 'Rhizobium' },
+              { left: 'Amarbel', right: 'Parasite' },
+              { left: 'Insects', right: 'Pitcher plant' },
+            ],
+            answer: '1-Leaf, 2-Rhizobium, 3-Parasite, 4-Pitcher plant',
+          },
+        ],
+      },
+      {
+        id: 'sec-c',
+        title: 'Section C — Short & Long Answers',
+        questions: [
+          {
+            id: 'q-6',
+            type: 'short',
+            text: 'Distinguish between a parasite and a saprotroph with one example each.',
+            marks: 3,
+            answer: 'Parasite derives food from living host (Cuscuta). Saprotroph feeds on dead decaying matter (Fungi).',
+          },
+          {
+            id: 'q-7',
+            type: 'short',
+            text: 'Calculate the value of $\\frac{3}{4} + \\frac{5}{8}$ and express it in simplest form.',
+            marks: 3,
+            answer: '$\\frac{6+5}{8} = \\frac{11}{8} = 1\\frac{3}{8}$',
+          },
+          {
+            id: 'q-8',
+            type: 'long',
+            text: 'Explain the process of photosynthesis with a balanced word equation and neat diagram.',
+            marks: 6,
+            subParts: [
+              'Write the role of stomata in leaves.',
+              'Name the green pigment present in leaves.',
+            ],
+            answer: 'Carbon dioxide + Water --(Sunlight/Chlorophyll)--> Carbohydrate + Oxygen. Stomata exchange gases; pigment is chlorophyll.',
+          },
+        ],
+      },
+    ],
+  };
+}
