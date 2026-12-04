@@ -29,10 +29,13 @@ jobs:
       - name: Build web assets
         run: npm run build
 
-      - name: Add Android platform & patch NativePrint
+      - name: Add Android platform, patch NativePrint & generate custom icons/splash
         run: |
           npx cap add android
           node scripts/patch-android-print.mjs
+          npm install --no-save @capacitor/assets sharp
+          node scripts/render-brand-assets.mjs
+          npx capacitor-assets generate --android --iconBackgroundColor '#f4f9ff' --splashBackgroundColor '#f4f9ff'
           npx cap sync android
 
       - name: Build Debug APK

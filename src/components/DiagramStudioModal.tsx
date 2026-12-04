@@ -179,7 +179,7 @@ export const DiagramStudioModal: React.FC<DiagramStudioModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-md flex items-end sm:items-center justify-center p-3">
+    <div className="fixed inset-0 z-[60] bg-slate-900/40 backdrop-blur-md flex items-end sm:items-center justify-center p-3">
       <div className="glass-card w-full max-w-lg rounded-3xl p-4 space-y-3 max-h-[92vh] overflow-y-auto animate-slide-up">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">

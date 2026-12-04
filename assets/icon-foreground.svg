@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="sheetGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.98"/>
+      <stop offset="100%" stop-color="#f1f5f9" stop-opacity="0.94"/>
+    </linearGradient>
+    <linearGradient id="accentGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="55%" stop-color="#0ea5e9"/>
+      <stop offset="100%" stop-color="#ec4899"/>
+    </linearGradient>
+    <linearGradient id="sparkGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#ec4899"/>
+    </linearGradient>
+    <filter id="softShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="18" stdDeviation="20" flood-color="#0f172a" flood-opacity="0.14"/>
+    </filter>
+  </defs>
+
+  <!-- Back stacked glass sheet (inside 66% Android adaptive safe zone) -->
+  <rect x="330" y="250" width="400" height="500" rx="52" fill="#ffffff" fill-opacity="0.62" stroke="#ffffff" stroke-width="6" transform="rotate(6 530 500)"/>
+
+  <!-- Main crisp A4 exam sheet -->
+  <g filter="url(#softShadow)">
+    <rect x="286" y="256" width="412" height="512" rx="54" fill="url(#sheetGrad)" stroke="#ffffff" stroke-width="8"/>
+    <!-- Header bar -->
+    <rect x="342" y="322" width="210" height="28" rx="14" fill="url(#accentGrad)"/>
+    <rect x="342" y="368" width="135" height="14" rx="7" fill="#cbd5e1"/>
+
+    <!-- Monochrome exam lines -->
+    <rect x="342" y="424" width="300" height="18" rx="9" fill="#334155"/>
+    <rect x="342" y="462" width="248" height="14" rx="7" fill="#94a3b8"/>
+    <rect x="342" y="514" width="300" height="18" rx="9" fill="#334155"/>
+    <rect x="342" y="552" width="215" height="14" rx="7" fill="#94a3b8"/>
+
+    <!-- MCQ bubbles row -->
+    <circle cx="358" cy="622" r="14" fill="#10b981"/>
+    <rect x="386" y="614" width="90" height="16" rx="8" fill="#cbd5e1"/>
+    <circle cx="524" cy="622" r="14" fill="none" stroke="#0ea5e9" stroke-width="6"/>
+    <rect x="552" y="614" width="90" height="16" rx="8" fill="#cbd5e1"/>
+
+    <!-- Marks badge pill -->
+    <rect x="572" y="320" width="72" height="32" rx="16" fill="#0f172a"/>
+    <text x="608" y="343" text-anchor="middle" fill="#ffffff" font-family="Arial, sans-serif" font-size="20" font-weight="800">A+</text>
+  </g>
+
+  <!-- Floating Liquid Glass AI Sparkle Badge -->
+  <g filter="url(#softShadow)">
+    <circle cx="696" cy="686" r="88" fill="url(#sparkGrad)" stroke="#ffffff" stroke-width="10"/>
+    <path d="M696 632 L710 672 L750 686 L710 700 L696 740 L682 700 L642 686 L682 672 Z" fill="#ffffff"/>
+  </g>
+</svg>

@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { App as CapApp } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 import {
   FileJson,
   FileText,
   FolderOpen,
   Sliders,
-  Sparkles,
 } from 'lucide-react';
 import { DiagramStudioModal } from './components/DiagramStudioModal';
 import { ImportModal } from './components/ImportModal';
@@ -12,6 +13,7 @@ import { PreviewStudio } from './components/PreviewStudio';
 import { PromptBridgeModal } from './components/PromptBridgeModal';
 import { QuestionEditorModal } from './components/QuestionEditorModal';
 import { SetupScreen } from './components/SetupScreen';
+import { SplashScreen } from './components/SplashScreen';
 import { VaultScreen } from './components/VaultScreen';
 import { DEFAULT_BLUEPRINT, createDemoPaper } from './lib/presets';
 import { buildAIPrompt } from './lib/promptGenerator';
@@ -27,6 +29,7 @@ import { ExamPaper, PromptConfig, QuestionItem, SchoolPreset } from './lib/types
 type Tab = 'setup' | 'studio' | 'vault';
 
 export default function App() {
+  const [showSplash, setShowSplash] = useState(true);
   const [activeTab, setActiveTab] = useState<Tab>('setup');
   const [schools, setSchools] = useState<SchoolPreset[]>(() => loadSchools());
   const [vault, setVault] = useState<ExamPaper[]>(() => loadVault());
@@ -46,6 +49,7 @@ export default function App() {
 
   const [showPromptModal, setShowPromptModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
+  const [studioSheetOpen, setStudioSheetOpen] = useState(false);
 
   const [editingTarget, setEditingTarget] = useState<{
     sectionId: string;
@@ -59,14 +63,20 @@ export default function App() {
   } | null>(null);
 
   const [toast, setToast] = useState<string | null>(null);
+  const lastBackPressRef = useRef<number>(0);
 
-  const showToast = (msg: string) => {
-    setToast(msg);
-  };
+  const anyModalOpen =
+    showPromptModal ||
+    showImportModal ||
+    studioSheetOpen ||
+    Boolean(editingTarget) ||
+    Boolean(diagramTarget);
+
+  const showToast = (msg: string) => setToast(msg);
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 2800);
+    const t = setTimeout(() => setToast(null), 2600);
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -78,6 +88,44 @@ export default function App() {
     }, 500);
     return () => clearTimeout(timer);
   }, [paper]);
+
+  // Native Android Hardware / Gesture Back Button Handler
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    const listenerPromise = CapApp.addListener('backButton', () => {
+      if (diagramTarget) {
+        setDiagramTarget(null);
+        return;
+      }
+      if (editingTarget) {
+        setEditingTarget(null);
+        return;
+      }
+      if (showImportModal) {
+        setShowImportModal(false);
+        return;
+      }
+      if (showPromptModal) {
+        setShowPromptModal(false);
+        return;
+      }
+      if (activeTab !== 'setup') {
+        setActiveTab('setup');
+        return;
+      }
+      const now = Date.now();
+      if (now - lastBackPressRef.current < 2000) {
+        CapApp.exitApp();
+      } else {
+        lastBackPressRef.current = now;
+        showToast('Press back again to exit AltumPaper');
+      }
+    });
+
+    return () => {
+      listenerPromise.then((h) => h.remove());
+    };
+  }, [diagramTarget, editingTarget, showImportModal, showPromptModal, activeTab]);
 
   const handleUpdateSchools = (next: SchoolPreset[]) => {
     setSchools(next);
@@ -163,27 +211,23 @@ export default function App() {
 
   return (
     <div className="min-h-screen liquid-bg relative overflow-x-hidden">
-      {/* Ambient Animated AltumCore Liquid Blobs (Hidden when printing) */}
-      <div className="no-print fixed inset-0 pointer-events-none overflow-hidden -z-0">
-        <div className="w-72 h-72 rounded-full bg-emerald-300/25 blur-3xl absolute -top-20 -left-16 animate-float-slow" />
-        <div className="w-80 h-80 rounded-full bg-sky-300/25 blur-3xl absolute top-16 -right-24 animate-float-delayed" />
-        <div className="w-72 h-72 rounded-full bg-pink-300/20 blur-3xl absolute bottom-20 -left-20 animate-float-delayed" />
-        <div className="w-64 h-64 rounded-full bg-amber-300/25 blur-3xl absolute -bottom-16 right-0 animate-float-slow" />
-      </div>
+      {showSplash && <SplashScreen onDone={() => setShowSplash(false)} />}
 
-      {/* Top Glass Header (Hidden when printing) */}
-      <header className="no-print sticky top-0 z-30 px-3 pt-3 pb-2">
-        <div className="max-w-2xl mx-auto glass-pill rounded-3xl px-4 py-2.5 flex items-center justify-between gap-2">
+      {/* Top Glass Header */}
+      <header className="no-print sticky top-0 z-20 px-3 pt-3 pb-2">
+        <div className="max-w-2xl mx-auto glass-pill rounded-[24px] px-3.5 py-2 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-2xl bg-gradient-to-br from-emerald-400 via-sky-500 to-pink-500 text-white flex items-center justify-center shadow-md shadow-sky-200 shrink-0">
-              <Sparkles className="w-4 h-4" />
-            </div>
+            <img
+              src="./favicon.svg"
+              alt="AltumPaper"
+              className="w-8 h-8 rounded-xl shadow-sm shrink-0"
+            />
             <div className="min-w-0">
-              <h1 className="text-sm font-extrabold tracking-tight text-slate-800 leading-tight">
+              <h1 className="text-sm font-extrabold tracking-tight text-slate-900 leading-tight">
                 AltumPaper
               </h1>
-              <p className="text-[10px] font-medium text-slate-500 truncate">
-                {paper.meta.className} • {paper.meta.subject} • {paper.meta.examName}
+              <p className="text-[10px] font-semibold text-slate-500 truncate">
+                {paper.meta.className} • {paper.meta.subject}
               </p>
             </div>
           </div>
@@ -191,7 +235,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setShowImportModal(true)}
-            className="btn-bouncy shrink-0 px-3 py-1.5 rounded-2xl bg-gradient-to-r from-pink-500 to-amber-500 text-white text-[11px] font-bold shadow-sm flex items-center gap-1"
+            className="btn-bouncy shrink-0 px-3 py-1.5 rounded-full bg-gradient-to-r from-pink-500 to-amber-500 text-white text-[11px] font-extrabold shadow-sm flex items-center gap-1"
           >
             <FileJson className="w-3.5 h-3.5" />
             Paste JSON
@@ -199,8 +243,8 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="relative z-10 max-w-2xl mx-auto px-3 pt-1">
+      {/* Main Content — NO z-index wrapper so child bottom sheets cleanly overlay header & dock */}
+      <main className="max-w-2xl mx-auto px-3 pt-1">
         {activeTab === 'setup' && (
           <SetupScreen
             schools={schools}
@@ -225,6 +269,7 @@ export default function App() {
             onQuickDiagram={(sectionId, question) =>
               setDiagramTarget({ sectionId, question, returnToEditor: false })
             }
+            onSheetToggle={setStudioSheetOpen}
             onToast={showToast}
           />
         )}
@@ -245,12 +290,16 @@ export default function App() {
         )}
       </main>
 
-      {/* Floating Bottom iOS Liquid Glass Tab Bar (Hidden when printing) */}
-      <nav className="no-print fixed bottom-3 left-0 right-0 z-30 px-4 pointer-events-none">
-        <div className="max-w-sm mx-auto glass-pill rounded-full p-1.5 grid grid-cols-3 gap-1 pointer-events-auto shadow-xl shadow-slate-900/10">
+      {/* Floating Bottom iOS Liquid Glass Dock (Auto-hides cleanly when any sheet is open) */}
+      <nav
+        className={`no-print fixed bottom-3 left-0 right-0 z-20 px-4 pointer-events-none transition-all duration-300 ${
+          anyModalOpen ? 'translate-y-24 opacity-0' : 'translate-y-0 opacity-100'
+        }`}
+      >
+        <div className="max-w-xs mx-auto glass-pill rounded-full p-1.5 grid grid-cols-3 gap-1 pointer-events-auto shadow-xl shadow-slate-900/10">
           {(
             [
-              { id: 'setup', label: 'Setup', icon: Sliders },
+              { id: 'setup', label: 'Home', icon: Sliders },
               { id: 'studio', label: 'A4 Studio', icon: FileText },
               { id: 'vault', label: 'Vault', icon: FolderOpen },
             ] as const
@@ -262,9 +311,9 @@ export default function App() {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`btn-bouncy py-2.5 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                className={`btn-bouncy py-2.5 rounded-full text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors ${
                   active
-                    ? 'bg-gradient-to-r from-emerald-500 to-sky-500 text-white shadow-md shadow-sky-200'
+                    ? 'bg-slate-900 text-white shadow-md'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -325,7 +374,7 @@ export default function App() {
 
       {/* Floating Glass Toast */}
       {toast && (
-        <div className="no-print fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full glass-pill border-emerald-200 text-xs font-bold text-slate-800 shadow-lg animate-pop-in max-w-[90vw] text-center">
+        <div className="no-print fixed top-16 left-1/2 -translate-x-1/2 z-[70] px-4 py-2 rounded-full bg-slate-900/90 text-white text-xs font-bold shadow-xl animate-sheet-up max-w-[90vw] text-center">
           {toast}
         </div>
       )}

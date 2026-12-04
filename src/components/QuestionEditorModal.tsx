@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Check, Image as ImageIcon, Plus, Trash2, X } from 'lucide-react';
 import { MatchPair, QuestionItem, QuestionType } from '../lib/types';
 import { MathText } from './MathText';
@@ -19,6 +19,22 @@ const TYPES: { id: QuestionType; label: string }[] = [
   { id: 'match', label: 'Match' },
 ];
 
+const QUICK_SYMBOLS = [
+  { label: 'Frac', insert: '$\\frac{a}{b}$' },
+  { label: '√', insert: '$\\sqrt{x}$' },
+  { label: 'x²', insert: '$x^2$' },
+  { label: '×', insert: '×' },
+  { label: '÷', insert: '÷' },
+  { label: '±', insert: '±' },
+  { label: '°', insert: '°' },
+  { label: '→', insert: '→' },
+  { label: 'π', insert: 'π' },
+  { label: 'Δ', insert: 'Δ' },
+  { label: '∠', insert: '∠' },
+  { label: '₹', insert: '₹' },
+  { label: 'Blank', insert: ' _______ ' },
+];
+
 export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
   question,
   onClose,
@@ -26,12 +42,29 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
   onOpenDiagramStudio,
 }) => {
   const [draft, setDraft] = useState<QuestionItem | null>(question);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     setDraft(question ? JSON.parse(JSON.stringify(question)) : null);
   }, [question]);
 
   if (!draft) return null;
+
+  const insertSymbol = (sym: string) => {
+    const el = textareaRef.current;
+    if (!el) {
+      setDraft({ ...draft, text: draft.text + sym });
+      return;
+    }
+    const start = el.selectionStart ?? draft.text.length;
+    const end = el.selectionEnd ?? draft.text.length;
+    const nextText = draft.text.slice(0, start) + sym + draft.text.slice(end);
+    setDraft({ ...draft, text: nextText });
+    setTimeout(() => {
+      el.focus();
+      el.setSelectionRange(start + sym.length, start + sym.length);
+    }, 10);
+  };
 
   const setType = (type: QuestionType) => {
     const next = { ...draft, type };
@@ -66,14 +99,22 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-md flex items-end sm:items-center justify-center p-3">
-      <div className="glass-card w-full max-w-lg rounded-3xl p-4 space-y-3 max-h-[90vh] overflow-y-auto animate-slide-up">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-[60] bg-slate-900/35 backdrop-blur-sm flex items-end sm:items-center justify-center p-2 sm:p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="glass-sheet w-full max-w-lg rounded-[30px] p-4 space-y-3 max-h-[90vh] overflow-y-auto animate-sheet-up"
+      >
+        <div className="w-10 h-1.5 rounded-full bg-slate-300/80 mx-auto" />
+
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-extrabold text-slate-800">Edit Question</h3>
+          <h3 className="text-sm font-extrabold text-slate-900">Edit Question</h3>
           <button
             type="button"
             onClick={onClose}
-            className="btn-bouncy w-8 h-8 rounded-full bg-white/80 border border-slate-200 flex items-center justify-center text-slate-500"
+            className="btn-bouncy w-8 h-8 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center"
           >
             <X className="w-4 h-4" />
           </button>
@@ -90,7 +131,7 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                 className={`btn-bouncy shrink-0 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border ${
                   draft.type === t.id
                     ? 'bg-sky-500 text-white border-sky-500'
-                    : 'bg-white/80 text-slate-600 border-slate-200'
+                    : 'bg-white text-slate-600 border-slate-200'
                 }`}
               >
                 {t.label}
@@ -104,33 +145,46 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
               min={0}
               value={draft.marks}
               onChange={(e) => setDraft({ ...draft, marks: Number(e.target.value) || 0 })}
-              className="glass-input w-full rounded-xl px-2 py-1.5 text-xs font-bold text-center text-emerald-700"
+              className="glass-input w-full rounded-xl px-2 py-1.5 text-xs font-extrabold text-center text-emerald-700"
               placeholder="Marks"
             />
           </div>
         </div>
 
-        {/* Question Text + Live Math Preview */}
+        {/* Quick Math & Exam Symbol Bar */}
         <div className="space-y-1.5">
-          <label className="text-[11px] font-semibold text-slate-500">
-            Question Text (use $...$ for Math, e.g. $\frac&#123;1&#125;&#123;2&#125;$)
-          </label>
+          <div className="flex items-center gap-1 overflow-x-auto pb-1">
+            {QUICK_SYMBOLS.map((s) => (
+              <button
+                key={s.label}
+                type="button"
+                onClick={() => insertSymbol(s.insert)}
+                className="btn-bouncy shrink-0 px-2.5 py-1 rounded-xl bg-sky-50 border border-sky-200/80 text-sky-800 text-[11px] font-bold"
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+
           <textarea
+            ref={textareaRef}
             rows={3}
             value={draft.text}
             onChange={(e) => setDraft({ ...draft, text: e.target.value })}
+            placeholder="Write question text (use $...$ for Math formulas)..."
             className="glass-input w-full rounded-2xl p-3 text-xs font-medium text-slate-800"
           />
+
           {draft.text.includes('$') && (
             <div className="p-2.5 rounded-xl bg-white border border-slate-200 text-xs text-black">
-              <span className="text-[10px] font-bold text-sky-600 block mb-0.5">Math Preview:</span>
+              <span className="text-[10px] font-bold text-sky-600 block mb-0.5">Live Math Preview:</span>
               <MathText text={draft.text} />
             </div>
           )}
         </div>
 
         {/* Diagram Attachment */}
-        <div className="flex items-center justify-between p-2.5 rounded-2xl bg-white/80 border border-slate-200/80">
+        <div className="flex items-center justify-between p-2.5 rounded-2xl bg-white/85 border border-slate-200/80">
           <div className="flex items-center gap-2.5">
             {draft.diagram ? (
               <img
@@ -144,13 +198,13 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
               </div>
             )}
             <div>
-              <div className="text-xs font-bold text-slate-700">
+              <div className="text-xs font-bold text-slate-800">
                 {draft.diagram ? 'B&W Diagram Attached' : 'Add Textbook Diagram'}
               </div>
               <div className="text-[10px] text-slate-500">
                 {draft.diagram
                   ? `Width ${draft.diagramWidth || 45}% • ${draft.diagramAlign || 'center'}`
-                  : 'Crop & auto-clean book photo to B&W'}
+                  : 'Crop & auto-clean book photo to pure B&W'}
               </div>
             </div>
           </div>
@@ -299,7 +353,7 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
 
         {/* Answer Key Field */}
         <div className="space-y-1">
-          <label className="text-[11px] font-semibold text-slate-500">
+          <label className="text-[11px] font-bold text-slate-500">
             Teacher Answer Key (Hidden on Student Paper)
           </label>
           <input
@@ -317,9 +371,9 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
             onSave(draft);
             onClose();
           }}
-          className="btn-bouncy w-full py-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-sky-500 text-white font-extrabold text-xs shadow-md flex items-center justify-center gap-1.5"
+          className="btn-bouncy w-full py-3.5 rounded-2xl bg-slate-900 text-white font-extrabold text-xs shadow-md flex items-center justify-center gap-1.5"
         >
-          <Check className="w-4 h-4" /> Save Changes
+          <Check className="w-4 h-4" /> Save Question
         </button>
       </div>
     </div>

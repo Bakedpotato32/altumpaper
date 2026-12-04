@@ -1,6 +1,7 @@
 export type Language = 'en' | 'hi' | 'bilingual';
 export type InputMode = 'handwritten' | 'textbook';
 export type QuestionType = 'mcq' | 'short' | 'long' | 'fill' | 'tf' | 'match';
+export type HeaderStyle = 'classic' | 'cbse' | 'compact';
 
 export interface SchoolPreset {
   id: string;
@@ -50,7 +51,7 @@ export interface QuestionItem {
   matchPairs?: MatchPair[];
   answer?: string;
   diagram?: string;
-  diagramWidth?: number; // percentage 20-100
+  diagramWidth?: number;
   diagramAlign?: 'left' | 'center' | 'right';
 }
 
@@ -62,13 +63,14 @@ export interface QuestionSection {
 }
 
 export interface LayoutSettings {
-  fontSize: number; // pt (8 - 14)
-  lineHeight: number; // 1.1 - 1.8
-  marginMm: number; // 4 - 16
+  fontSize: number;
+  lineHeight: number;
+  marginMm: number;
   columns: 1 | 2;
-  twoUp: boolean; // Duplicate paper 2x on one A4 sheet with scissor cut line
+  twoUp: boolean;
   mcqColumns: 1 | 2 | 4;
   fontFamily: 'sans' | 'serif';
+  headerStyle?: HeaderStyle;
   showBorder: boolean;
   showMarksBadge: boolean;
   compactHeader: boolean;

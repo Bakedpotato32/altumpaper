@@ -26,6 +26,17 @@ export const EXAM_PRESETS = [
   'Weekly Class Test',
 ];
 
+export const INSTRUCTION_PRESETS = {
+  en: [
+    'All questions are compulsory.',
+    'Marks are indicated against each question.',
+  ],
+  hi: [
+    'सभी प्रश्न अनिवार्य हैं।',
+    'प्रश्नों के अंक उनके सामने अंकित हैं।',
+  ],
+};
+
 export const DEFAULT_LAYOUT: LayoutSettings = {
   fontSize: 10.5,
   lineHeight: 1.32,
@@ -34,6 +45,7 @@ export const DEFAULT_LAYOUT: LayoutSettings = {
   twoUp: false,
   mcqColumns: 2,
   fontFamily: 'sans',
+  headerStyle: 'classic',
   showBorder: true,
   showMarksBadge: true,
   compactHeader: false,
@@ -59,7 +71,7 @@ export const DEFAULT_META: PaperMeta = {
   maxMarks: 20,
   date: '',
   language: 'en',
-  instructions: ['All questions are compulsory.', 'Marks are indicated against each question.'],
+  instructions: [...INSTRUCTION_PRESETS.en],
 };
 
 export function createDemoPaper(): ExamPaper {
