@@ -71,6 +71,9 @@ export interface LayoutSettings {
   mcqColumns: 1 | 2 | 4;
   fontFamily: 'sans' | 'serif';
   headerStyle?: HeaderStyle;
+  worksheetMode?: boolean;
+  worksheetShortLines?: number;
+  worksheetLongLines?: number;
   showBorder: boolean;
   showMarksBadge: boolean;
   compactHeader: boolean;

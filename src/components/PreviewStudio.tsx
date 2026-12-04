@@ -6,11 +6,14 @@ import {
   Check,
   CheckCircle2,
   Columns2,
+  Download,
   Edit3,
   FilePlus2,
   Image as ImageIcon,
   KeyRound,
+  Loader2,
   Maximize2,
+  PenLine,
   Plus,
   Printer,
   Scissors,
@@ -20,6 +23,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { exportSheetToPDF } from '../lib/pdfExport';
 import { calculatePaperMarks, triggerPrintPDF } from '../lib/storage';
 import {
   ExamPaper,
@@ -52,6 +56,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
 }) => {
   const [showLayoutSheet, setShowLayoutSheet] = useState(false);
   const [selectedQ, setSelectedQ] = useState<{ secId: string; qId: string } | null>(null);
+  const [isExporting, setIsExporting] = useState(false);
   const [fitScale, setFitScale] = useState(0.45);
   const [zoomMul, setZoomMul] = useState(1);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -62,6 +67,9 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   const marksDiff = actualMarks - paper.meta.maxMarks;
   const { layout, meta } = paper;
   const headerStyle: HeaderStyle = layout.headerStyle || 'classic';
+  const isWorksheet = Boolean(layout.worksheetMode);
+  const shortLines = layout.worksheetShortLines ?? 3;
+  const longLines = layout.worksheetLongLines ?? 6;
   const effectiveScale = Math.min(1.4, fitScale * zoomMul);
   const overflowsPage1 = !layout.twoUp && sheetHeight > A4_HEIGHT_PX + 10;
 
@@ -181,7 +189,6 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
     });
   };
 
-  // 1-Tap Auto-Fit to 1 A4 Page
   const handleAutoFit = () => {
     if (!overflowsPage1) {
       onToast('Already fits cleanly on 1 A4 page!');
@@ -200,14 +207,40 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
     onToast('Tightened spacing to fit 1 page (tap again if still spilling)');
   };
 
-  const handlePrint = async () => {
+  const getFileBaseName = () => {
+    const suffix = layout.showAnswerKey
+      ? '_AnswerKey'
+      : isWorksheet
+      ? '_Worksheet'
+      : '';
+    return `${meta.className}_${meta.subject}_${meta.examName}${suffix}`;
+  };
+
+  // Dedicated Direct .PDF File Export
+  const handleExportPDF = async () => {
+    if (!sheetRef.current || isExporting) return;
     setSelectedQ(null);
-    const suffix = layout.showAnswerKey ? '_AnswerKey' : '';
-    const jobName = `${meta.className}_${meta.subject}_${meta.examName}${suffix}`;
+    setIsExporting(true);
+    onToast('Generating A4 PDF file...');
+
     try {
-      await triggerPrintPDF(jobName, false);
+      const res = await exportSheetToPDF(sheetRef.current, getFileBaseName());
+      onToast(`PDF ready: ${res.savedPath || 'Exported'}`);
+    } catch (err: any) {
+      onToast(`PDF export failed: ${err?.message || 'Try again'}`);
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  // Optional Direct Print Dialog (inside Layout sheet)
+  const handleDirectPrint = async () => {
+    setSelectedQ(null);
+    setShowLayoutSheet(false);
+    try {
+      await triggerPrintPDF(getFileBaseName(), false);
     } catch {
-      onToast('Print dialog could not open — check device print service.');
+      onToast('Print dialog could not open — use Export PDF instead.');
     }
   };
 
@@ -223,7 +256,6 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
       ? "'Noto Sans Devanagari', Georgia, 'Times New Roman', serif"
       : "'Noto Sans Devanagari', 'Inter', Arial, sans-serif";
 
-  // Resolve currently selected question object for the floating action bar
   const activeSelection = selectedQ
     ? (() => {
         const sec = paper.sections.find((s) => s.id === selectedQ.secId);
@@ -234,13 +266,51 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
       })()
     : null;
 
+  const renderWritingLines = (count: number) => (
+    <div className="mt-1.5 mb-1 space-y-0">
+      {Array.from({ length: count }).map((_, idx) => (
+        <div
+          key={idx}
+          className="w-full border-b-[0.75pt] border-black"
+          style={{ height: `${Math.max(18, Math.round(layout.fontSize * 2.15))}px` }}
+        />
+      ))}
+    </div>
+  );
+
+  const renderStudentStrip = () => {
+    if (!isWorksheet || layout.showAnswerKey || headerStyle === 'cbse') return null;
+    const isHi = meta.language === 'hi';
+    return (
+      <div
+        className="flex items-center justify-between gap-4 border-t border-black mt-1.5 pt-1.5 font-bold"
+        style={{ fontSize: `${Math.max(8.5, layout.fontSize - 0.5)}pt` }}
+      >
+        <div className="flex-1 flex items-end gap-1.5">
+          <span className="shrink-0">{isHi ? 'नाम:' : 'Name:'}</span>
+          <div className="flex-1 border-b border-black h-[1em]" />
+        </div>
+        <div className="w-[32%] flex items-end gap-1.5">
+          <span className="shrink-0">{isHi ? 'अनुक्रमांक:' : 'Roll No.:'}</span>
+          <div className="flex-1 border-b border-black h-[1em]" />
+        </div>
+      </div>
+    );
+  };
+
   const renderHeader = (isDuplicate: boolean) => {
     if (headerStyle === 'cbse') {
       return (
         <div className="border-b-[1.4pt] border-black pb-2 mb-2.5">
           <div className="flex justify-between text-[8.5pt] font-bold mb-1">
-            <span>Roll No.: ______________</span>
-            <span>{meta.date ? `Date: ${meta.date}` : `Session: ${meta.session}`}</span>
+            <span>{isWorksheet ? 'Name: ________________________' : 'Roll No.: ______________'}</span>
+            <span>
+              {isWorksheet
+                ? 'Roll No.: _________'
+                : meta.date
+                ? `Date: ${meta.date}`
+                : `Session: ${meta.session}`}
+            </span>
           </div>
           <div className="flex items-center justify-center gap-3 text-center">
             {meta.logoBase64 && (
@@ -251,7 +321,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                 contentEditable={!isDuplicate}
                 suppressContentEditableWarning
                 onBlur={(e) => updateMetaField('schoolName', e.currentTarget.textContent || '')}
-                className="exam-editable font-extrabold uppercase tracking-wide"
+                className="exam-editable font-extrabold uppercase"
                 style={{ fontSize: `${layout.fontSize + 4.5}pt`, lineHeight: 1.15 }}
               >
                 {meta.schoolName}
@@ -306,11 +376,11 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
             <span>Time: {meta.time}</span>
             <span>M.M.: {meta.maxMarks}</span>
           </div>
+          {renderStudentStrip()}
         </div>
       );
     }
 
-    // Classic Header
     return (
       <div className={`border-b-[1.3pt] border-black ${layout.compactHeader ? 'pb-1.5 mb-2' : 'pb-2.5 mb-3'}`}>
         <div className="flex items-center justify-center gap-3 text-center">
@@ -322,7 +392,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               contentEditable={!isDuplicate}
               suppressContentEditableWarning
               onBlur={(e) => updateMetaField('schoolName', e.currentTarget.textContent || '')}
-              className="exam-editable font-extrabold tracking-wide uppercase"
+              className="exam-editable font-extrabold uppercase"
               style={{ fontSize: `${layout.fontSize + 4.5}pt`, lineHeight: 1.15 }}
             >
               {meta.schoolName}
@@ -370,6 +440,8 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
             M.M.: {meta.maxMarks} | Time: {meta.time}
           </div>
         </div>
+
+        {renderStudentStrip()}
 
         {!layout.compactHeader && meta.instructions.length > 0 && !layout.showAnswerKey && (
           <div
@@ -479,7 +551,6 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                   )}
                 </div>
 
-                {/* Clean Distraction-Free Questions (Tap to select) */}
                 <div className="space-y-2">
                   {sec.questions.map((q) => {
                     globalQNum += 1;
@@ -493,6 +564,9 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                         : q.diagramAlign === 'right'
                         ? 'justify-end'
                         : 'justify-center';
+                    const hasSubParts = Boolean(q.subParts && q.subParts.length > 0);
+                    const needsWorksheetLines =
+                      isWorksheet && (q.type === 'short' || q.type === 'long');
 
                     return (
                       <div
@@ -544,14 +618,17 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                               </div>
                             )}
 
-                            {q.subParts && q.subParts.length > 0 && (
-                              <div className="mt-1 pl-3 space-y-0.5">
-                                {q.subParts.map((sp, sIdx) => (
-                                  <div key={sIdx} className="flex items-start gap-1">
-                                    <span className="font-semibold shrink-0">
-                                      ({String.fromCharCode(105 + sIdx)})
-                                    </span>
-                                    <MathText text={sp} />
+                            {hasSubParts && (
+                              <div className="mt-1 pl-3 space-y-1">
+                                {q.subParts!.map((sp, sIdx) => (
+                                  <div key={sIdx}>
+                                    <div className="flex items-start gap-1">
+                                      <span className="font-semibold shrink-0">
+                                        ({String.fromCharCode(105 + sIdx)})
+                                      </span>
+                                      <MathText text={sp} />
+                                    </div>
+                                    {needsWorksheetLines && renderWritingLines(2)}
                                   </div>
                                 ))}
                               </div>
@@ -587,6 +664,10 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                                 </tbody>
                               </table>
                             )}
+
+                            {needsWorksheetLines &&
+                              !hasSubParts &&
+                              renderWritingLines(q.type === 'long' ? longLines : shortLines)}
                           </div>
 
                           {layout.showMarksBadge && (
@@ -655,6 +736,24 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
 
             <button
               type="button"
+              onClick={() => {
+                const next = !isWorksheet;
+                updateLayout({ worksheetMode: next });
+                onToast(next ? 'Worksheet Mode ON — writing lines added' : 'Worksheet Mode OFF');
+              }}
+              className={`btn-bouncy px-2.5 py-1.5 rounded-full text-[11px] font-bold flex items-center gap-1 border ${
+                isWorksheet
+                  ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white border-transparent shadow-sm'
+                  : 'bg-white/90 text-slate-700 border-slate-200'
+              }`}
+              title="Toggle Primary Worksheet Writing Lines"
+            >
+              <PenLine className="w-3.5 h-3.5" />
+              Lines
+            </button>
+
+            <button
+              type="button"
               onClick={() => updateLayout({ showAnswerKey: !layout.showAnswerKey })}
               className={`btn-bouncy px-2.5 py-1.5 rounded-full text-[11px] font-bold flex items-center gap-1 border ${
                 layout.showAnswerKey
@@ -675,13 +774,19 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               Layout
             </button>
 
+            {/* Dedicated Direct .PDF File Export Button */}
             <button
               type="button"
-              onClick={handlePrint}
-              className="btn-bouncy px-3 py-1.5 rounded-full bg-slate-900 text-white text-[11px] font-extrabold shadow-md flex items-center gap-1"
+              disabled={isExporting}
+              onClick={handleExportPDF}
+              className="btn-bouncy px-3 py-1.5 rounded-full bg-gradient-to-r from-emerald-500 to-sky-500 disabled:opacity-60 text-white text-[11px] font-extrabold shadow-md shadow-sky-200 flex items-center gap-1"
             >
-              <Printer className="w-3.5 h-3.5" />
-              PDF
+              {isExporting ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Download className="w-3.5 h-3.5" />
+              )}
+              {isExporting ? 'Saving...' : 'Export PDF'}
             </button>
           </div>
         </div>
@@ -715,7 +820,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         </div>
       </div>
 
-      {/* Floating Tap-to-Edit Action Pill (Appears when a question is tapped) */}
+      {/* Floating Tap-to-Edit Action Pill */}
       {activeSelection && (
         <div
           onClick={(e) => e.stopPropagation()}
@@ -789,7 +894,6 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
             transformOrigin: 'top center',
           }}
         >
-          {/* Red Page 1 End Guide Line (Screen only, never prints) */}
           {overflowsPage1 && (
             <div
               className="no-print absolute left-0 right-0 z-20 pointer-events-none flex items-center"
@@ -832,7 +936,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         </div>
       </div>
 
-      {/* ===== iOS Bottom Sheet: Layout & Zero-Whitespace Controls ===== */}
+      {/* ===== iOS Bottom Sheet: Layout & Worksheet Controls ===== */}
       {showLayoutSheet && (
         <div
           onClick={() => setShowLayoutSheet(false)}
@@ -847,7 +951,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-extrabold text-slate-900">A4 Print &amp; Layout</h3>
-                <p className="text-[11px] text-slate-500">Zero-whitespace tuning for monochrome printing</p>
+                <p className="text-[11px] text-slate-500">Zero-whitespace tuning &amp; Primary Worksheet Mode</p>
               </div>
               <button
                 type="button"
@@ -856,6 +960,75 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               >
                 <X className="w-4 h-4" />
               </button>
+            </div>
+
+            {/* Worksheet Mode Card */}
+            <div className="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200/80 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-xl bg-emerald-500 text-white flex items-center justify-center">
+                    <PenLine className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-extrabold text-slate-900">Primary Worksheet Mode</div>
+                    <div className="text-[10px] text-slate-600">
+                      Adds Name strip + blank lines under Short &amp; Long Qs
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => updateLayout({ worksheetMode: !isWorksheet })}
+                  className={`w-11 h-6 rounded-full p-0.5 transition-colors ${
+                    isWorksheet ? 'bg-emerald-500' : 'bg-slate-300'
+                  }`}
+                >
+                  <div
+                    className={`w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${
+                      isWorksheet ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {isWorksheet && (
+                <div className="grid grid-cols-2 gap-3 pt-2 border-t border-emerald-200/70">
+                  <div>
+                    <div className="flex justify-between text-[11px] font-bold text-slate-700">
+                      <span>Short Q Lines</span>
+                      <span>{shortLines}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={1}
+                      max={6}
+                      step={1}
+                      value={shortLines}
+                      onChange={(e) =>
+                        updateLayout({ worksheetShortLines: Number(e.target.value) })
+                      }
+                      className="w-full accent-emerald-500"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[11px] font-bold text-slate-700">
+                      <span>Long Q Lines</span>
+                      <span>{longLines}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={3}
+                      max={12}
+                      step={1}
+                      value={longLines}
+                      onChange={(e) =>
+                        updateLayout({ worksheetLongLines: Number(e.target.value) })
+                      }
+                      className="w-full accent-teal-500"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Header Style Picker */}
@@ -1017,13 +1190,22 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setShowLayoutSheet(false)}
-              className="btn-bouncy w-full py-3.5 rounded-2xl bg-slate-900 text-white font-extrabold text-xs flex items-center justify-center gap-1.5"
-            >
-              <Check className="w-4 h-4" /> Done
-            </button>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={handleDirectPrint}
+                className="btn-bouncy px-4 py-3.5 rounded-2xl bg-white border border-slate-200 text-slate-700 font-bold text-xs flex items-center justify-center gap-1.5"
+              >
+                <Printer className="w-4 h-4" /> System Print
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowLayoutSheet(false)}
+                className="btn-bouncy flex-1 py-3.5 rounded-2xl bg-slate-900 text-white font-extrabold text-xs flex items-center justify-center gap-1.5"
+              >
+                <Check className="w-4 h-4" /> Done
+              </button>
+            </div>
           </div>
         </div>
       )}
