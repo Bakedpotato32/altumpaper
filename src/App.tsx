@@ -27,6 +27,7 @@ import {
   getBankChapterSummaries,
   importChapterPackFromJSON,
   markBankQuestionsUsed,
+  renameChapterInBank,
   upsertQuestionsToChapterBank,
 } from './lib/chapterBank';
 import type { ChapterSummary } from './lib/chapterBank';
@@ -54,6 +55,7 @@ import type {
   BankQuestion,
   BlueprintTemplate,
   BoardPreset,
+  ChapterReviewContext,
   ExamPaper,
   FigureAlign,
   PromptConfig,
@@ -102,6 +104,7 @@ export default function App() {
   const [showPromptModal, setShowPromptModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [showDigitizeModal, setShowDigitizeModal] = useState(false);
+  const [digitizePrefill, setDigitizePrefill] = useState<Partial<ChapterReviewContext> | null>(null);
   const previousExamPaperRef = useRef<ExamPaper | null>(null);
   const [showAboutModal, setShowAboutModal] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
@@ -419,6 +422,12 @@ export default function App() {
     showToast(note || 'Paper generated from Book Bank!');
   };
 
+  const handleRenameChapter = (summary: ChapterSummary, newName: string) => {
+    const next = renameChapterInBank(questionBank, summary, newName);
+    setQuestionBank(next);
+    showToast(`Renamed chapter to "${newName}"`);
+  };
+
   const handleDeleteChapter = (summary: ChapterSummary) => {
     const removeIds = new Set(summary.items.map((i) => i.id));
     const next = saveQuestionBankAll(questionBank.filter((q) => !removeIds.has(q.id)));
@@ -638,7 +647,7 @@ export default function App() {
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => setShowDigitizeModal(true)}
+              onClick={() => { setDigitizePrefill(null); setShowDigitizeModal(true); }}
               className="btn-bouncy px-3 py-1.5 rounded-full bg-gradient-to-r from-emerald-500 to-sky-500 text-white text-xs font-extrabold shadow-sm flex items-center gap-1"
             >
               <BookOpen className="w-3.5 h-3.5" />
@@ -700,7 +709,7 @@ export default function App() {
               onOpenImport={() => setShowImportModal(true)}
               onOpenPreview={() => setActiveTab('studio')}
               bankStats={bankStats}
-              onOpenDigitize={() => setShowDigitizeModal(true)}
+              onOpenDigitize={() => { setDigitizePrefill(null); setShowDigitizeModal(true); }}
               onOpenBank={() => setActiveTab('bank')}
             />
             <div className="-mt-24 pb-28">
@@ -719,10 +728,14 @@ export default function App() {
               customPresets={customPresets}
               defaultMeta={paper.meta}
               defaultLayout={paper.layout}
-              onOpenDigitize={() => setShowDigitizeModal(true)}
+              onOpenDigitize={(prefill) => {
+                setDigitizePrefill(prefill || null);
+                setShowDigitizeModal(true);
+              }}
               onEditChapterInA4={handleStartChapterReview}
               onBuildPaperFromBank={handleBuildPaperFromBank}
               onDeleteChapter={handleDeleteChapter}
+              onRenameChapter={handleRenameChapter}
               onImportChapterPack={handleImportChapterPack}
               onSheetToggle={setBankSheetOpen}
               onToast={showToast}
@@ -866,6 +879,7 @@ export default function App() {
         isOpen={showDigitizeModal}
         defaultMeta={paper.meta}
         defaultLayout={paper.layout}
+        prefillContext={digitizePrefill}
         onClose={() => setShowDigitizeModal(false)}
         onStartChapterReview={handleStartChapterReview}
         onToast={showToast}

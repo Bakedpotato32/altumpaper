@@ -552,16 +552,24 @@ export function buildReviewPaperFromChapterSummary(
 }
 
 /**
- * Smart Offline Auto-Generator:
- * Picks questions matching each blueprint row across selected chapters,
- * prioritizing least-recently-used questions while keeping variety randomized.
+ * Smart Multi-Chapter Offline Auto-Generator:
+ * - Round-robin chapter balancing spreads picks evenly across all selected chapters.
+ * - Prioritizes least-recently-used questions inside each chapter.
+ * - Optional Auto Internal OR pairing for Long Answer questions.
  */
 export function generateAutoPaperFromBank(
   selectedChapters: ChapterSummary[],
   blueprint: BlueprintRow[],
   baseMeta: PaperMeta,
   baseLayout: LayoutSettings,
-  overrides?: { maxMarks?: number; time?: string; readingTimeNote?: boolean }
+  overrides?: {
+    maxMarks?: number;
+    time?: string;
+    readingTimeNote?: boolean;
+    examName?: string;
+    balanceChapters?: boolean;
+    autoOrForLong?: boolean;
+  }
 ): {
   paper?: ExamPaper;
   usedBankIds: string[];
@@ -573,28 +581,87 @@ export function generateAutoPaperFromBank(
     return { usedBankIds: [], shortfallNotes: [], error: 'No questions in selected chapters.' };
   }
 
+  const balanceChapters = overrides?.balanceChapters !== false;
+  const autoOrForLong = Boolean(overrides?.autoOrForLong);
   const pickedIds = new Set<string>();
   const pickedItems: { q: QuestionItem; marksOverride?: number }[] = [];
   const shortfallNotes: string[] = [];
+
+  const rankItems = (items: BankQuestion[]) =>
+    items
+      .map((entry) => ({
+        entry,
+        score: (entry.lastUsedAt || 0) + Math.random() * 1000 * 60 * 60,
+      }))
+      .sort((a, b) => a.score - b.score)
+      .map((x) => x.entry);
 
   blueprint.forEach((row) => {
     const needed = Math.max(0, Math.round(row.count));
     if (needed === 0) return;
 
-    const candidates = pool
-      .filter((entry) => entry.question.type === row.type && !pickedIds.has(entry.id))
-      .map((entry) => ({
-        entry,
-        // Sort primarily by least recently used (0 first), with random jitter inside equal buckets
-        score: (entry.lastUsedAt || 0) + Math.random() * 1000 * 60 * 60,
-      }))
-      .sort((a, b) => a.score - b.score);
+    const chosen: BankQuestion[] = [];
 
-    const chosen = candidates.slice(0, needed);
-    chosen.forEach(({ entry }) => {
-      pickedIds.add(entry.id);
+    if (balanceChapters && selectedChapters.length > 1) {
+      // Build a least-recently-used queue per chapter & shuffle starting chapter order
+      const queues = selectedChapters
+        .map((ch) => ({
+          chKey: ch.key,
+          items: rankItems(
+            ch.items.filter((e) => e.question.type === row.type && !pickedIds.has(e.id))
+          ),
+        }))
+        .sort(() => Math.random() - 0.5);
+
+      let progress = true;
+      while (chosen.length < needed && progress) {
+        progress = false;
+        for (const q of queues) {
+          if (chosen.length >= needed) break;
+          const next = q.items.shift();
+          if (next && !pickedIds.has(next.id)) {
+            pickedIds.add(next.id);
+            chosen.push(next);
+            progress = true;
+          }
+        }
+      }
+    } else {
+      const candidates = rankItems(
+        pool.filter((entry) => entry.question.type === row.type && !pickedIds.has(entry.id))
+      );
+      candidates.slice(0, needed).forEach((entry) => {
+        pickedIds.add(entry.id);
+        chosen.push(entry);
+      });
+    }
+
+    // Optional Auto Internal OR pairing for Long Answers
+    const longAlternates =
+      autoOrForLong && row.type === 'long'
+        ? rankItems(pool.filter((e) => e.question.type === 'long' && !pickedIds.has(e.id)))
+        : [];
+
+    chosen.forEach((entry) => {
       const qCopy: QuestionItem = JSON.parse(JSON.stringify(entry.question));
       qCopy.bankId = entry.id;
+
+      if (autoOrForLong && row.type === 'long' && !qCopy.orText && longAlternates.length > 0) {
+        // Prefer an alternate from a different chapter if available
+        const diffIdx = longAlternates.findIndex((alt) => alt.chapter !== entry.chapter);
+        const alt = longAlternates.splice(diffIdx >= 0 ? diffIdx : 0, 1)[0];
+        if (alt) {
+          pickedIds.add(alt.id);
+          qCopy.orText = alt.question.text;
+          if (alt.question.subParts && alt.question.subParts.length > 0) {
+            qCopy.orSubParts = [...alt.question.subParts];
+          }
+          if (alt.question.answer) {
+            qCopy.orAnswer = alt.question.answer;
+          }
+        }
+      }
+
       pickedItems.push({ q: qCopy, marksOverride: row.marksEach });
     });
 
@@ -626,6 +693,7 @@ export function generateAutoPaperFromBank(
       ...baseMeta,
       className: primary.className,
       subject: primary.subject,
+      examName: overrides?.examName?.trim() || baseMeta.examName,
       language: lang,
       maxMarks: overrides?.maxMarks || computedMarks,
       time: overrides?.time || baseMeta.time,
@@ -657,7 +725,8 @@ export function generateAutoPaperFromBank(
 export function buildPaperFromSelectedBankItems(
   selectedEntries: BankQuestion[],
   baseMeta: PaperMeta,
-  baseLayout: LayoutSettings
+  baseLayout: LayoutSettings,
+  examNameOverride?: string
 ): { paper?: ExamPaper; usedBankIds: string[]; error?: string } {
   if (selectedEntries.length === 0) {
     return { usedBankIds: [], error: 'Select at least 1 question first.' };
@@ -686,6 +755,7 @@ export function buildPaperFromSelectedBankItems(
       ...baseMeta,
       className: first.className || baseMeta.className,
       subject: first.subject || baseMeta.subject,
+      examName: examNameOverride?.trim() || baseMeta.examName,
       language: lang,
       maxMarks: computedMarks,
       setCode: '',
@@ -812,4 +882,59 @@ export function importChapterPackFromJSON(
   } catch (err: any) {
     return { added: 0, updated: 0, error: `Invalid pack file: ${err?.message || 'Try again'}` };
   }
+}
+
+export interface SubjectBookSummary {
+  key: string;
+  className: string;
+  subject: string;
+  language: PaperMeta['language'];
+  chapters: ChapterSummary[];
+  totalQuestions: number;
+  items: BankQuestion[];
+}
+
+export function getBankBookSummaries(bank: BankQuestion[]): SubjectBookSummary[] {
+  const chapters = getBankChapterSummaries(bank);
+  const map = new Map<string, SubjectBookSummary>();
+
+  chapters.forEach((ch) => {
+    const key = `${ch.className}||${ch.subject}`;
+    let book = map.get(key);
+    if (!book) {
+      book = {
+        key,
+        className: ch.className,
+        subject: ch.subject,
+        language: ch.items[0]?.language || 'en',
+        chapters: [],
+        totalQuestions: 0,
+        items: [],
+      };
+      map.set(key, book);
+    }
+    book.chapters.push(ch);
+    book.totalQuestions += ch.totalQuestions;
+    book.items.push(...ch.items);
+  });
+
+  return Array.from(map.values()).sort((a, b) =>
+    `${a.className} ${a.subject}`.localeCompare(`${b.className} ${b.subject}`, undefined, {
+      numeric: true,
+    })
+  );
+}
+
+export function renameChapterInBank(
+  bank: BankQuestion[],
+  summary: ChapterSummary,
+  newChapterName: string
+): BankQuestion[] {
+  const cleaned = newChapterName.trim();
+  if (!cleaned) return bank;
+  const targetIds = new Set(summary.items.map((it) => it.id));
+  const next = bank.map((entry) =>
+    targetIds.has(entry.id) ? { ...entry, chapter: cleaned } : entry
+  );
+  return saveQuestionBankAll(next);
 }

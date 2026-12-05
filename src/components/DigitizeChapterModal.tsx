@@ -28,6 +28,7 @@ interface DigitizeChapterModalProps {
   isOpen: boolean;
   defaultMeta: PaperMeta;
   defaultLayout: LayoutSettings;
+  prefillContext?: Partial<ChapterReviewContext> | null;
   onClose: () => void;
   onStartChapterReview: (reviewPaper: ExamPaper, questionCount: number) => void;
   onToast: (msg: string) => void;
@@ -70,6 +71,7 @@ export const DigitizeChapterModal: React.FC<DigitizeChapterModalProps> = ({
   isOpen,
   defaultMeta,
   defaultLayout,
+  prefillContext,
   onClose,
   onStartChapterReview,
   onToast,
@@ -89,13 +91,16 @@ export const DigitizeChapterModal: React.FC<DigitizeChapterModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      setClassName(defaultMeta.className || 'Class 7');
-      setSubject(defaultMeta.subject || 'Science');
-      setLanguage(defaultMeta.language || 'en');
+      setClassName(prefillContext?.className || defaultMeta.className || 'Class 7');
+      setSubject(prefillContext?.subject || defaultMeta.subject || 'Science');
+      setLanguage(prefillContext?.language || defaultMeta.language || 'en');
+      if (prefillContext?.chapter) {
+        setChapter(prefillContext.chapter);
+      }
       setParseError(null);
       setCopied(false);
     }
-  }, [isOpen, defaultMeta.className, defaultMeta.subject, defaultMeta.language]);
+  }, [isOpen, prefillContext, defaultMeta.className, defaultMeta.subject, defaultMeta.language]);
 
   const ctx: ChapterReviewContext = useMemo(
     () => ({
