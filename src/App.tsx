@@ -106,6 +106,8 @@ export default function App() {
   const [showDigitizeModal, setShowDigitizeModal] = useState(false);
   const [digitizePrefill, setDigitizePrefill] = useState<Partial<ChapterReviewContext> | null>(null);
   const previousExamPaperRef = useRef<ExamPaper | null>(null);
+  const [reviewBatch, setReviewBatch] = useState<ExamPaper[]>([]);
+  const [activeReviewIdx, setActiveReviewIdx] = useState(0);
   const [showAboutModal, setShowAboutModal] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [setupSheetOpen, setSetupSheetOpen] = useState(false);
@@ -345,9 +347,46 @@ export default function App() {
     if (!paper.reviewContext) {
       previousExamPaperRef.current = paper;
     }
+    setReviewBatch([reviewPaper]);
+    setActiveReviewIdx(0);
     loadPaperClean(reviewPaper);
     setActiveTab('studio');
     showToast(`Loaded ${count} Q(s) in A4 Review — edit, add figures & save to Bank!`);
+  };
+
+  const handleStartMultiChapterReview = (reviewPapers: ExamPaper[], totalCount: number) => {
+    if (reviewPapers.length === 0) return;
+    if (!paper.reviewContext) {
+      previousExamPaperRef.current = paper;
+    }
+    setReviewBatch(reviewPapers);
+    setActiveReviewIdx(0);
+    loadPaperClean(reviewPapers[0]);
+    setActiveTab('studio');
+    showToast(
+      `Loaded ${reviewPapers.length} chapters (${totalCount} Qs) in A4 Review! Flip tabs & Save All.`
+    );
+  };
+
+  const handleSelectReviewChapter = (nextIdx: number) => {
+    if (nextIdx < 0 || nextIdx >= reviewBatch.length || nextIdx === activeReviewIdx) return;
+    // Save any edits made to the current chapter back into the batch queue
+    const updatedBatch = reviewBatch.map((item, idx) => (idx === activeReviewIdx ? paper : item));
+    setReviewBatch(updatedBatch);
+    setActiveReviewIdx(nextIdx);
+    loadPaperClean(updatedBatch[nextIdx]);
+  };
+
+  const handleRenameReviewChapter = (newTitle: string) => {
+    if (!paper.reviewContext) return;
+    const updatedPaper: ExamPaper = {
+      ...paper,
+      reviewContext: { ...paper.reviewContext, chapter: newTitle },
+      meta: { ...paper.meta, examName: newTitle },
+    };
+    setPaper(updatedPaper);
+    setReviewBatch((prev) => prev.map((item, idx) => (idx === activeReviewIdx ? updatedPaper : item)));
+    showToast(`Chapter title set to "${newTitle}"`);
   };
 
   const handleSaveSingleToChapter = (secId: string, q: QuestionItem) => {
@@ -356,9 +395,9 @@ export default function App() {
     setQuestionBank(res.bank);
     const assignedId = res.savedIdMap[q.id];
     if (assignedId) {
-      setPaper((prev) => ({
-        ...prev,
-        sections: prev.sections.map((sec) =>
+      const updatedPaper: ExamPaper = {
+        ...paper,
+        sections: paper.sections.map((sec) =>
           sec.id === secId
             ? {
                 ...sec,
@@ -368,7 +407,11 @@ export default function App() {
               }
             : sec
         ),
-      }));
+      };
+      setPaper(updatedPaper);
+      setReviewBatch((prev) =>
+        prev.map((item, idx) => (idx === activeReviewIdx ? updatedPaper : item))
+      );
     }
     showToast(
       res.updatedCount > 0
@@ -386,17 +429,58 @@ export default function App() {
     }
     const res = upsertQuestionsToChapterBank(questionBank, allQs, paper.reviewContext);
     setQuestionBank(res.bank);
-    setPaper((prev) => ({
-      ...prev,
-      sections: prev.sections.map((sec) => ({
+    const updatedPaper: ExamPaper = {
+      ...paper,
+      sections: paper.sections.map((sec) => ({
         ...sec,
         questions: sec.questions.map((item) =>
           res.savedIdMap[item.id] ? { ...item, bankId: res.savedIdMap[item.id] } : item
         ),
       })),
-    }));
+    };
+    setPaper(updatedPaper);
+    setReviewBatch((prev) =>
+      prev.map((item, idx) => (idx === activeReviewIdx ? updatedPaper : item))
+    );
     showToast(
       `Banked ${res.addedCount} new & updated ${res.updatedCount} in ${paper.reviewContext.chapter}!`
+    );
+  };
+
+  const handleSaveAllBatchChapters = () => {
+    const syncedBatch = reviewBatch.map((item, idx) => (idx === activeReviewIdx ? paper : item));
+    if (syncedBatch.length === 0) return;
+
+    let currentBank = [...questionBank];
+    let totalAdded = 0;
+    let totalUpdated = 0;
+
+    const updatedBatch = syncedBatch.map((chPaper) => {
+      if (!chPaper.reviewContext) return chPaper;
+      const allQs = chPaper.sections.flatMap((s) => s.questions);
+      if (allQs.length === 0) return chPaper;
+      const res = upsertQuestionsToChapterBank(currentBank, allQs, chPaper.reviewContext);
+      currentBank = res.bank;
+      totalAdded += res.addedCount;
+      totalUpdated += res.updatedCount;
+      return {
+        ...chPaper,
+        sections: chPaper.sections.map((sec) => ({
+          ...sec,
+          questions: sec.questions.map((item) =>
+            res.savedIdMap[item.id] ? { ...item, bankId: res.savedIdMap[item.id] } : item
+          ),
+        })),
+      };
+    });
+
+    setQuestionBank(currentBank);
+    setReviewBatch(updatedBatch);
+    if (updatedBatch[activeReviewIdx]) {
+      setPaper(updatedBatch[activeReviewIdx]);
+    }
+    showToast(
+      `Saved all ${updatedBatch.length} chapters! (${totalAdded} new, ${totalUpdated} updated)`
     );
   };
 
@@ -405,9 +489,33 @@ export default function App() {
       previousExamPaperRef.current ||
       (vault.length > 0 ? vault[0] : createDemoPaper());
     previousExamPaperRef.current = null;
+    setReviewBatch([]);
+    setActiveReviewIdx(0);
     loadPaperClean(restore);
     showToast('Exited Chapter Review Mode');
   };
+
+  const reviewQueueSummary = useMemo(
+    () =>
+      reviewBatch.map((chPaper, idx) => {
+        const current = idx === activeReviewIdx ? paper : chPaper;
+        let totalQs = 0;
+        let savedQs = 0;
+        current.sections.forEach((s) =>
+          s.questions.forEach((q) => {
+            totalQs += 1;
+            if (q.bankId) savedQs += 1;
+          })
+        );
+        return {
+          id: current.id,
+          chapter: current.reviewContext?.chapter || `Ch ${idx + 1}`,
+          totalQs,
+          savedQs,
+        };
+      }),
+    [reviewBatch, activeReviewIdx, paper]
+  );
 
   const handleBuildPaperFromBank = (
     generatedPaper: ExamPaper,
@@ -770,6 +878,11 @@ export default function App() {
               onSaveQuestionToChapter={handleSaveSingleToChapter}
               onSaveAllToChapter={handleSaveAllToChapter}
               onExitChapterReview={handleExitChapterReview}
+              reviewQueue={reviewQueueSummary}
+              activeReviewIndex={activeReviewIdx}
+              onSelectReviewChapter={handleSelectReviewChapter}
+              onRenameReviewChapter={handleRenameReviewChapter}
+              onSaveAllBatchChapters={handleSaveAllBatchChapters}
               onBatchSaveSets={handleBatchSaveSets}
               onToast={showToast}
             />
@@ -882,6 +995,7 @@ export default function App() {
         prefillContext={digitizePrefill}
         onClose={() => setShowDigitizeModal(false)}
         onStartChapterReview={handleStartChapterReview}
+        onStartMultiChapterReview={handleStartMultiChapterReview}
         onToast={showToast}
       />
 

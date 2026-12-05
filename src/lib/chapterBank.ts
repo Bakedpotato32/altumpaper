@@ -938,3 +938,152 @@ export function renameChapterInBank(
   );
   return saveQuestionBankAll(next);
 }
+
+export function buildMultiChapterDigitizePrompt(
+  params: {
+    className: string;
+    subject: string;
+    language: PaperMeta['language'];
+    chapterHints?: string;
+    verbatim?: boolean;
+    includeAnswers?: boolean;
+    extraNotes?: string;
+  }
+): string {
+  const verbatim = params.verbatim !== false;
+  const includeAnswers = params.includeAnswers !== false;
+  const langRule =
+    params.language === 'hi'
+      ? 'Output all chapter titles, questions, options, and answers strictly in Hindi (Devanagari script).'
+      : params.language === 'bilingual'
+      ? 'Preserve both English and Hindi (Devanagari) text as printed in the book.'
+      : 'Output all chapter titles, questions, options, and answers strictly in English.';
+
+  const hintsList = (params.chapterHints || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  const chapterRule =
+    hintsList.length > 0
+      ? `1. CHAPTER MAPPING: The attached photos contain exercises from these chapters: ${hintsList.join(' | ')}. Group every exercise under its matching chapter title based on the question topics.`
+      : `1. AUTO-DETECT CHAPTERS: Chapter names/numbers are NOT printed on the exercise pages. Analyze the topic/subject matter of the questions across the photos (and use any attached Contents/Index photo if provided) to group exercises into separate chapters with clear titles like "Ch 1: <Topic Name>", "Ch 2: <Topic Name>".`;
+
+  return [
+    `You are digitizing MULTIPLE chapters of end-of-chapter textbook exercises into a permanent school question bank.`,
+    `Book Metadata: Class = ${params.className} | Subject = ${params.subject}.`,
+    ``,
+    `STRICT RULES:`,
+    chapterRule,
+    `2. Extract EVERY SINGLE exercise question visible in the attached photos (MCQs, Fill in the Blanks, True/False, Match Columns, Very Short, Short, Long, Case Studies, Assertion-Reason). Do NOT skip any question.`,
+    verbatim
+      ? `3. VERBATIM LOCK: Copy the exact wording, numbers, and sub-parts straight from the book photos. Do NOT invent new questions.`
+      : `3. Keep questions faithful to the attached textbook pages while fixing obvious OCR/print typos.`,
+    `4. ${langRule}`,
+    `5. Wrap math expressions, fractions, powers, and chemical formulas in LaTeX $...$ (escape backslashes as \\\\ inside JSON strings, e.g. "$\\\\frac{1}{2}$").`,
+    includeAnswers
+      ? `6. Include a concise, accurate "answer" field for every question so the teacher's Answer Key works automatically.`
+      : `6. Leave "answer" as an empty string "" unless explicitly printed in the photo.`,
+    `7. Assign sensible default "marks" (1 for MCQ/Fill/TF, 2-3 for Short, 4-5 for Long, or total pairs for Match).`,
+    `8. Return ONLY raw valid JSON (no markdown fences, no commentary outside JSON).`,
+    params.extraNotes?.trim() ? `9. Teacher Note: ${params.extraNotes.trim()}` : '',
+    ``,
+    `EXACT JSON SCHEMA:`,
+    `{`,
+    `  "chapters": [`,
+    `    {`,
+    `      "chapter": "Ch 1: Topic Name",`,
+    `      "sections": [`,
+    `        {`,
+    `          "title": "Multiple Choice Questions",`,
+    `          "instruction": "Tick the correct option.",`,
+    `          "wordBank": ["optional", "help", "words"],`,
+    `          "questions": [`,
+    `            {`,
+    `              "type": "mcq | fill | tf | match | short | long | assertion | passage",`,
+    `              "text": "Exact question text from the textbook",`,
+    `              "marks": 1,`,
+    `              "options": ["Option A", "Option B", "Option C", "Option D"],`,
+    `              "matchPairs": [{"left": "Item 1", "right": "Match 1"}],`,
+    `              "subParts": ["Sub-part 1", "Sub-part 2"],`,
+    `              "assertionText": "Only for assertion type",`,
+    `              "reasonText": "Only for assertion type",`,
+    `              "passageTitle": "Only for passage type",`,
+    `              "passageText": "Only for passage type",`,
+    `              "table": {"headers": ["Col 1"], "rows": [["Val 1"]], "spreadsheetMode": false},`,
+    `              "codeBlock": "Optional code/SQL snippet",`,
+    `              "answer": "Concise correct answer"`,
+    `            }`,
+    `          ]`,
+    `        }`,
+    `      ]`,
+    `    }`,
+    `  ]`,
+    `}`,
+  ]
+    .filter((line) => line !== undefined)
+    .join('\n');
+}
+
+export function parseMultiChapterJsonToReviewPapers(
+  rawInput: string,
+  baseCtx: ChapterReviewContext,
+  baseMeta: PaperMeta,
+  baseLayout: LayoutSettings
+): { papers?: ExamPaper[]; totalQuestions?: number; chapterCount?: number; error?: string } {
+  if (!rawInput.trim()) {
+    return { error: 'Paste the JSON output from your AI app first.' };
+  }
+
+  let parsed: any;
+  try {
+    parsed = tryParseJsonLoose(rawInput);
+  } catch (err: any) {
+    return { error: `Invalid JSON: ${err?.message || 'Check that you copied the full JSON.'}` };
+  }
+
+  // Multi-chapter format: { chapters: [{ chapter, sections | questions }] }
+  if (Array.isArray(parsed?.chapters) && parsed.chapters.length > 0) {
+    const papers: ExamPaper[] = [];
+    let totalQuestions = 0;
+
+    parsed.chapters.forEach((chObj: any, chIdx: number) => {
+      const chName = String(chObj?.chapter || chObj?.title || `Ch ${chIdx + 1}`).trim();
+      const chCtx: ChapterReviewContext = {
+        ...baseCtx,
+        chapter: chName,
+      };
+      const singlePayload = JSON.stringify(
+        Array.isArray(chObj?.sections)
+          ? { sections: chObj.sections }
+          : Array.isArray(chObj?.questions)
+          ? { questions: chObj.questions }
+          : {}
+      );
+      const res = parseChapterJsonToReviewPaper(singlePayload, chCtx, baseMeta, baseLayout);
+      if (res.paper && (res.count || 0) > 0) {
+        res.paper.id = `review-${Date.now()}-${chIdx}`;
+        papers.push(res.paper);
+        totalQuestions += res.count || 0;
+      }
+    });
+
+    if (papers.length === 0) {
+      return { error: 'No valid questions found inside the "chapters" array.' };
+    }
+
+    return { papers, totalQuestions, chapterCount: papers.length };
+  }
+
+  // Fallback: Single-chapter JSON auto-detected
+  const singleRes = parseChapterJsonToReviewPaper(rawInput, baseCtx, baseMeta, baseLayout);
+  if (singleRes.error || !singleRes.paper) {
+    return { error: singleRes.error || 'Could not parse JSON.' };
+  }
+
+  return {
+    papers: [singleRes.paper],
+    totalQuestions: singleRes.count || 0,
+    chapterCount: 1,
+  };
+}

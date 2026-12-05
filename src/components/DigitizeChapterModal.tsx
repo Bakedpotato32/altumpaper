@@ -7,13 +7,15 @@ import {
   ClipboardPaste,
   Copy,
   Eye,
+  Layers,
   Lock,
   Sparkles,
   X,
 } from 'lucide-react';
 import {
   buildChapterDigitizePrompt,
-  parseChapterJsonToReviewPaper,
+  buildMultiChapterDigitizePrompt,
+  parseMultiChapterJsonToReviewPapers,
 } from '../lib/chapterBank';
 import { hapticSuccess, hapticTap } from '../lib/haptics';
 import type {
@@ -31,6 +33,7 @@ interface DigitizeChapterModalProps {
   prefillContext?: Partial<ChapterReviewContext> | null;
   onClose: () => void;
   onStartChapterReview: (reviewPaper: ExamPaper, questionCount: number) => void;
+  onStartMultiChapterReview?: (reviewPapers: ExamPaper[], totalCount: number) => void;
   onToast: (msg: string) => void;
 }
 
@@ -74,12 +77,15 @@ export const DigitizeChapterModal: React.FC<DigitizeChapterModalProps> = ({
   prefillContext,
   onClose,
   onStartChapterReview,
+  onStartMultiChapterReview,
   onToast,
 }) => {
   const [step, setStep] = useState<1 | 2>(1);
+  const [digitizeMode, setDigitizeMode] = useState<'single' | 'multi'>('multi');
   const [className, setClassName] = useState(defaultMeta.className || 'Class 7');
   const [subject, setSubject] = useState(defaultMeta.subject || 'Science');
   const [chapter, setChapter] = useState('Ch 1: ');
+  const [chapterHints, setChapterHints] = useState('');
   const [language, setLanguage] = useState<Language>(defaultMeta.language || 'en');
   const [verbatim, setVerbatim] = useState(true);
   const [includeAnswers, setIncludeAnswers] = useState(true);
@@ -112,10 +118,20 @@ export const DigitizeChapterModal: React.FC<DigitizeChapterModalProps> = ({
     [className, subject, chapter, language]
   );
 
-  const promptText = useMemo(
-    () => buildChapterDigitizePrompt(ctx, { verbatim, includeAnswers, extraNotes }),
-    [ctx, verbatim, includeAnswers, extraNotes]
-  );
+  const promptText = useMemo(() => {
+    if (digitizeMode === 'multi') {
+      return buildMultiChapterDigitizePrompt({
+        className: ctx.className,
+        subject: ctx.subject,
+        language: ctx.language,
+        chapterHints,
+        verbatim,
+        includeAnswers,
+        extraNotes,
+      });
+    }
+    return buildChapterDigitizePrompt(ctx, { verbatim, includeAnswers, extraNotes });
+  }, [digitizeMode, ctx, chapterHints, verbatim, includeAnswers, extraNotes]);
 
   if (!isOpen) return null;
 
@@ -124,7 +140,11 @@ export const DigitizeChapterModal: React.FC<DigitizeChapterModalProps> = ({
     try {
       await navigator.clipboard.writeText(promptText);
       setCopied(true);
-      onToast('Chapter Digitizer Prompt copied! Attach book exercise photos in AI.');
+      onToast(
+        digitizeMode === 'multi'
+          ? 'Multi-Chapter Prompt copied! Attach 3–5 chapters of exercise photos (+ Index photo if handy).'
+          : 'Chapter Digitizer Prompt copied! Attach book exercise photos in AI.'
+      );
     } catch {
       onToast('Copy failed — select and copy manually.');
     }
@@ -146,8 +166,8 @@ export const DigitizeChapterModal: React.FC<DigitizeChapterModalProps> = ({
   };
 
   const handleOpenA4Review = () => {
-    const res = parseChapterJsonToReviewPaper(rawJson, ctx, defaultMeta, defaultLayout);
-    if (res.error || !res.paper) {
+    const res = parseMultiChapterJsonToReviewPapers(rawJson, ctx, defaultMeta, defaultLayout);
+    if (res.error || !res.papers || res.papers.length === 0) {
       setParseError(res.error || 'Could not parse JSON.');
       return;
     }
@@ -155,7 +175,12 @@ export const DigitizeChapterModal: React.FC<DigitizeChapterModalProps> = ({
     setParseError(null);
     setRawJson('');
     setStep(1);
-    onStartChapterReview(res.paper, res.count || 0);
+
+    if (res.papers.length > 1 && onStartMultiChapterReview) {
+      onStartMultiChapterReview(res.papers, res.totalQuestions || 0);
+    } else {
+      onStartChapterReview(res.papers[0], res.totalQuestions || 0);
+    }
     onClose();
   };
 
@@ -178,7 +203,7 @@ export const DigitizeChapterModal: React.FC<DigitizeChapterModalProps> = ({
               </div>
               <div className="min-w-0">
                 <h3 className="text-base font-extrabold text-slate-900 truncate">
-                  Digitize Book Chapter
+                  Digitize Book Exercises
                 </h3>
                 <p className="text-[11px] text-slate-500 truncate">
                   Save exercises once → build offline papers forever
@@ -200,9 +225,7 @@ export const DigitizeChapterModal: React.FC<DigitizeChapterModalProps> = ({
               type="button"
               onClick={() => setStep(1)}
               className={`py-2 rounded-xl text-xs font-extrabold transition-all ${
-                step === 1
-                  ? 'bg-slate-900 text-white shadow-sm'
-                  : 'text-slate-600'
+                step === 1 ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600'
               }`}
             >
               1. Copy AI Prompt
@@ -211,9 +234,7 @@ export const DigitizeChapterModal: React.FC<DigitizeChapterModalProps> = ({
               type="button"
               onClick={() => setStep(2)}
               className={`py-2 rounded-xl text-xs font-extrabold transition-all ${
-                step === 2
-                  ? 'bg-slate-900 text-white shadow-sm'
-                  : 'text-slate-600'
+                step === 2 ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600'
               }`}
             >
               2. Paste JSON → A4
@@ -225,6 +246,49 @@ export const DigitizeChapterModal: React.FC<DigitizeChapterModalProps> = ({
         <div className="p-4 space-y-3 overflow-y-auto flex-1">
           {step === 1 ? (
             <>
+              {/* Single vs Multi-Chapter Batch Toggle */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticTap();
+                    setDigitizeMode('multi');
+                    setCopied(false);
+                  }}
+                  className={`btn-bouncy p-2.5 rounded-2xl border text-left flex items-center gap-2 ${
+                    digitizeMode === 'multi'
+                      ? 'bg-emerald-50 border-emerald-400 text-emerald-950 shadow-sm'
+                      : 'bg-white border-slate-200 text-slate-600'
+                  }`}
+                >
+                  <Layers className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-extrabold truncate">Multi-Chapter</div>
+                    <div className="text-[9.5px] opacity-75">3–5 Ch at once</div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticTap();
+                    setDigitizeMode('single');
+                    setCopied(false);
+                  }}
+                  className={`btn-bouncy p-2.5 rounded-2xl border text-left flex items-center gap-2 ${
+                    digitizeMode === 'single'
+                      ? 'bg-sky-50 border-sky-400 text-sky-950 shadow-sm'
+                      : 'bg-white border-slate-200 text-slate-600'
+                  }`}
+                >
+                  <BookOpen className="w-4 h-4 text-sky-600 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-extrabold truncate">Single Chapter</div>
+                    <div className="text-[9.5px] opacity-75">1 Ch at a time</div>
+                  </div>
+                </button>
+              </div>
+
               {/* Class */}
               <div>
                 <label className="text-xs font-bold text-slate-500 ml-1">Class</label>
@@ -279,32 +343,49 @@ export const DigitizeChapterModal: React.FC<DigitizeChapterModalProps> = ({
                 </div>
               </div>
 
-              {/* Chapter Name */}
-              <div>
-                <label className="text-xs font-bold text-slate-500 ml-1">Chapter Name</label>
-                <input
-                  type="text"
-                  value={chapter}
-                  onChange={(e) => setChapter(e.target.value)}
-                  placeholder="e.g. Ch 1: Nutrition in Plants"
-                  className="glass-input w-full rounded-2xl px-3.5 py-2.5 text-sm font-extrabold text-slate-900 mt-0.5"
-                />
-                <div className="flex gap-1.5 overflow-x-auto mt-1.5 pb-0.5">
-                  {CHAPTER_QUICK.map((ch) => (
-                    <button
-                      key={ch}
-                      type="button"
-                      onClick={() => {
-                        const rest = chapter.includes(':') ? chapter.split(':').slice(1).join(':') : '';
-                        setChapter(`${ch}:${rest || ' '}`);
-                      }}
-                      className="btn-bouncy shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold bg-white text-slate-600 border border-slate-200"
-                    >
-                      {ch}
-                    </button>
-                  ))}
+              {/* Chapter Input (Single vs Multi-Chapter Optional Hints) */}
+              {digitizeMode === 'single' ? (
+                <div>
+                  <label className="text-xs font-bold text-slate-500 ml-1">Chapter Name</label>
+                  <input
+                    type="text"
+                    value={chapter}
+                    onChange={(e) => setChapter(e.target.value)}
+                    placeholder="e.g. Ch 1: Nutrition in Plants"
+                    className="glass-input w-full rounded-2xl px-3.5 py-2.5 text-sm font-extrabold text-slate-900 mt-0.5"
+                  />
+                  <div className="flex gap-1.5 overflow-x-auto mt-1.5 pb-0.5">
+                    {CHAPTER_QUICK.map((ch) => (
+                      <button
+                        key={ch}
+                        type="button"
+                        onClick={() => {
+                          const rest = chapter.includes(':')
+                            ? chapter.split(':').slice(1).join(':')
+                            : '';
+                          setChapter(`${ch}:${rest || ' '}`);
+                        }}
+                        className="btn-bouncy shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold bg-white text-slate-600 border border-slate-200"
+                      >
+                        {ch}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-500 ml-1">
+                    Chapter Titles (Optional — leave blank to auto-detect)
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={chapterHints}
+                    onChange={(e) => setChapterHints(e.target.value)}
+                    placeholder={'Optional — one per line, e.g.\nCh 1: Nutrition in Plants\nCh 2: Nutrition in Animals\n(Or leave blank & attach a photo of the Contents/Index page)'}
+                    className="glass-input w-full rounded-2xl px-3.5 py-2 text-xs font-semibold leading-relaxed"
+                  />
+                </div>
+              )}
 
               {/* Language */}
               <div className="grid grid-cols-3 gap-1.5">
@@ -380,7 +461,9 @@ export const DigitizeChapterModal: React.FC<DigitizeChapterModalProps> = ({
                   <div className="text-xs font-extrabold text-slate-900 truncate">
                     {ctx.className} • {ctx.subject}
                   </div>
-                  <div className="text-[11px] font-bold text-sky-700 truncate">{ctx.chapter}</div>
+                  <div className="text-[11px] font-bold text-sky-700 truncate">
+                    {digitizeMode === 'multi' ? 'Auto-detects Single or Multi-Chapter JSON' : ctx.chapter}
+                  </div>
                 </div>
                 <button
                   type="button"
@@ -393,7 +476,7 @@ export const DigitizeChapterModal: React.FC<DigitizeChapterModalProps> = ({
 
               <div className="flex items-center justify-between">
                 <span className="text-xs font-extrabold text-slate-700">
-                  Paste AI Chapter JSON
+                  Paste AI JSON (1 or Multiple Chapters)
                 </span>
                 <button
                   type="button"
@@ -434,7 +517,11 @@ export const DigitizeChapterModal: React.FC<DigitizeChapterModalProps> = ({
                 className="btn-bouncy flex-1 py-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-sky-500 text-white font-extrabold text-xs shadow-md flex items-center justify-center gap-1.5"
               >
                 {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                {copied ? 'Prompt Copied!' : 'Copy Chapter Prompt'}
+                {copied
+                  ? 'Prompt Copied!'
+                  : digitizeMode === 'multi'
+                  ? 'Copy Multi-Ch Prompt'
+                  : 'Copy Chapter Prompt'}
               </button>
               <button
                 type="button"

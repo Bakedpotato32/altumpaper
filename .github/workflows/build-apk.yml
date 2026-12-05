@@ -82,9 +82,9 @@ jobs:
           tag_name: v${{ steps.pkg.outputs.version }}
           name: AltumPaper v${{ steps.pkg.outputs.version }}
           body: |
-            - 2-Level Subject Book Bank (Class -> Subject Book -> Chapters) for clean multi-chapter exams
-            - Round-Robin Chapter-Balanced Auto-Generator + Auto Internal OR pairing for Long Qs
-            - Chapter-filtered Manual Picker with live per-chapter pick counters
-            - Rename/Merge Chapters, Smart +Add Chapter prefill & Full Subject Book Pack (.json) sharing
+            - Multi-Chapter Batch Digitizer (upload 3-5 chapters of book exercises at once)
+            - Smart topic-based chapter auto-detection even when chapter names aren't printed on exercise pages
+            - Tabbed A4 Multi-Chapter Review Studio with inline chapter rename & 1-tap Save All Chapters
+            - Includes 2-Level Subject Book Bank, Round-Robin Multi-Chapter Auto-Generator & Auto OR pairing
           files: AltumPaper-v${{ steps.pkg.outputs.version }}.apk
           make_latest: true

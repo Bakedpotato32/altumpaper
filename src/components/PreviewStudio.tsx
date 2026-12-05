@@ -86,6 +86,11 @@ interface PreviewStudioProps {
   onSaveQuestionToChapter?: (sectionId: string, question: QuestionItem) => void;
   onSaveAllToChapter?: () => void;
   onExitChapterReview?: () => void;
+  reviewQueue?: { id: string; chapter: string; totalQs: number; savedQs: number }[];
+  activeReviewIndex?: number;
+  onSelectReviewChapter?: (index: number) => void;
+  onRenameReviewChapter?: (newTitle: string) => void;
+  onSaveAllBatchChapters?: () => void;
   onBatchSaveSets: (shuffleOptions: boolean) => void;
   onToast: (msg: string) => void;
 }
@@ -147,6 +152,11 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   onSaveQuestionToChapter,
   onSaveAllToChapter,
   onExitChapterReview,
+  reviewQueue,
+  activeReviewIndex = 0,
+  onSelectReviewChapter,
+  onRenameReviewChapter,
+  onSaveAllBatchChapters,
   onBatchSaveSets,
   onToast,
 }) => {
@@ -178,6 +188,8 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   const pageCardRefs = useRef<(HTMLDivElement | null)[]>([]);
   const [activePageIdx, setActivePageIdx] = useState(0);
   const [compactToolbar, setCompactToolbar] = useState(false);
+  const [editingChapterTitle, setEditingChapterTitle] = useState(false);
+  const [chapterTitleDraft, setChapterTitleDraft] = useState('');
   const [pages, setPages] = useState<number[][]>([[]]);
   const [oversizedIssues, setOversizedIssues] = useState<PreflightIssue[]>([]);
 
@@ -2203,18 +2215,65 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         onClick={(e) => e.stopPropagation()}
         className="no-print sticky top-[62px] z-30 space-y-1.5"
       >
-        {/* Chapter Review Mode Banner */}
+        {/* Chapter Review Mode Banner (Single & Multi-Chapter Batch) */}
         {isReviewMode && reviewCtx && (
           <div className="rounded-[24px] bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 text-white p-3 shadow-lg shadow-emerald-900/15 space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
                 <div className="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
                   <BookOpen className="w-4 h-4" />
                 </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-extrabold truncate">
-                    Reviewing: {reviewCtx.chapter}
-                  </div>
+                <div className="min-w-0 flex-1">
+                  {editingChapterTitle ? (
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="text"
+                        autoFocus
+                        value={chapterTitleDraft}
+                        onChange={(e) => setChapterTitleDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && chapterTitleDraft.trim()) {
+                            onRenameReviewChapter?.(chapterTitleDraft.trim());
+                            setEditingChapterTitle(false);
+                          }
+                        }}
+                        className="w-full px-2 py-1 rounded-lg bg-white text-slate-900 text-xs font-extrabold outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (chapterTitleDraft.trim()) {
+                            hapticTap();
+                            onRenameReviewChapter?.(chapterTitleDraft.trim());
+                          }
+                          setEditingChapterTitle(false);
+                        }}
+                        className="px-2 py-1 rounded-lg bg-slate-900 text-white text-[10px] font-extrabold shrink-0"
+                      >
+                        OK
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <div className="text-xs font-extrabold truncate">
+                        {reviewCtx.chapter}
+                      </div>
+                      {onRenameReviewChapter && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            hapticTap();
+                            setChapterTitleDraft(reviewCtx.chapter);
+                            setEditingChapterTitle(true);
+                          }}
+                          title="Rename chapter"
+                          className="p-1 rounded-lg bg-white/15 hover:bg-white/25 shrink-0"
+                        >
+                          <PenLine className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  )}
                   <div className="text-[10px] font-bold text-white/85 truncate">
                     {reviewCtx.className} • {reviewCtx.subject} • {reviewStats.saved}/{reviewStats.total} Banked
                   </div>
@@ -2225,6 +2284,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                 type="button"
                 onClick={() => {
                   hapticTap();
+                  setEditingChapterTitle(false);
                   clearSelection();
                   onExitChapterReview?.();
                 }}
@@ -2234,6 +2294,37 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               </button>
             </div>
 
+            {/* Multi-Chapter Switcher Pills */}
+            {reviewQueue && reviewQueue.length > 1 && (
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                {reviewQueue.map((item, idx) => {
+                  const active = idx === activeReviewIndex;
+                  const allDone = item.totalQs > 0 && item.savedQs === item.totalQs;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        hapticTap();
+                        setEditingChapterTitle(false);
+                        clearSelection();
+                        onSelectReviewChapter?.(idx);
+                      }}
+                      className={`btn-bouncy shrink-0 px-2.5 py-1 rounded-full text-[10.5px] font-extrabold flex items-center gap-1 max-w-[165px] ${
+                        active
+                          ? 'bg-white text-emerald-900 shadow-sm'
+                          : 'bg-white/15 text-white hover:bg-white/25'
+                      }`}
+                    >
+                      {allDone && <CheckCircle2 className="w-3 h-3 text-emerald-500 shrink-0" />}
+                      <span className="truncate">{item.chapter}</span>
+                      <span className="opacity-75 shrink-0">({item.totalQs})</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -2242,13 +2333,32 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                   clearSelection();
                   onSaveAllToChapter?.();
                 }}
-                className="btn-bouncy flex-1 py-2 rounded-xl bg-white text-emerald-800 text-xs font-extrabold shadow-sm flex items-center justify-center gap-1.5"
+                className={`btn-bouncy ${
+                  reviewQueue && reviewQueue.length > 1 ? 'flex-1' : 'w-full'
+                } py-2 px-2.5 rounded-xl bg-white text-emerald-800 text-[11px] font-extrabold shadow-sm flex items-center justify-center gap-1`}
               >
-                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                {reviewStats.saved === reviewStats.total && reviewStats.total > 0
-                  ? `All ${reviewStats.total} Qs Banked (Update All)`
-                  : `Save All ${reviewStats.total} Qs to Chapter Bank`}
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span className="truncate">
+                  {reviewStats.saved === reviewStats.total && reviewStats.total > 0
+                    ? `Update This Ch (${reviewStats.total})`
+                    : `Save This Ch (${reviewStats.total})`}
+                </span>
               </button>
+
+              {reviewQueue && reviewQueue.length > 1 && onSaveAllBatchChapters && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticSuccess();
+                    clearSelection();
+                    onSaveAllBatchChapters();
+                  }}
+                  className="btn-bouncy flex-1 py-2 px-2.5 rounded-xl bg-slate-900 text-white text-[11px] font-extrabold shadow-sm flex items-center justify-center gap-1"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span className="truncate">Save All {reviewQueue.length} Ch</span>
+                </button>
+              )}
             </div>
           </div>
         )}
