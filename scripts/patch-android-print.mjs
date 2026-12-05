@@ -26,6 +26,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 
 @CapacitorPlugin(name = "NativePrint")
 public class NativePrintPlugin extends Plugin {
@@ -58,21 +59,12 @@ public class NativePrintPlugin extends Plugin {
         });
     }
 
-    @PluginMethod
-    public void savePdfToDownloads(PluginCall call) {
-        String fileName = call.getString("fileName", "AltumPaper_Exam.pdf");
-        String base64Data = call.getString("base64Data");
-        if (base64Data == null || base64Data.isEmpty()) {
-            call.reject("Missing PDF data");
-            return;
-        }
-
+    private void writeBytesToDownloads(String fileName, String mimeType, byte[] data, PluginCall call) {
         try {
-            byte[] pdfBytes = Base64.decode(base64Data, Base64.DEFAULT);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 ContentValues values = new ContentValues();
                 values.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
-                values.put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf");
+                values.put(MediaStore.MediaColumns.MIME_TYPE, mimeType);
                 values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
 
                 ContentResolver resolver = getContext().getContentResolver();
@@ -86,7 +78,7 @@ public class NativePrintPlugin extends Plugin {
                         call.reject("Could not open Downloads stream");
                         return;
                     }
-                    out.write(pdfBytes);
+                    out.write(data);
                     out.flush();
                 }
             } else {
@@ -96,7 +88,7 @@ public class NativePrintPlugin extends Plugin {
                 }
                 File outFile = new File(dir, fileName);
                 try (FileOutputStream fos = new FileOutputStream(outFile)) {
-                    fos.write(pdfBytes);
+                    fos.write(data);
                     fos.flush();
                 }
             }
@@ -105,8 +97,32 @@ public class NativePrintPlugin extends Plugin {
             ret.put("savedPath", "Downloads/" + fileName);
             call.resolve(ret);
         } catch (Exception e) {
-            call.reject("Failed to save PDF: " + e.getMessage());
+            call.reject("Failed to save file: " + e.getMessage());
         }
+    }
+
+    @PluginMethod
+    public void savePdfToDownloads(PluginCall call) {
+        String fileName = call.getString("fileName", "AltumPaper_Exam.pdf");
+        String base64Data = call.getString("base64Data");
+        if (base64Data == null || base64Data.isEmpty()) {
+            call.reject("Missing PDF data");
+            return;
+        }
+        byte[] pdfBytes = Base64.decode(base64Data, Base64.DEFAULT);
+        writeBytesToDownloads(fileName, "application/pdf", pdfBytes, call);
+    }
+
+    @PluginMethod
+    public void saveJsonToDownloads(PluginCall call) {
+        String fileName = call.getString("fileName", "AltumPaper_Backup.json");
+        String jsonContent = call.getString("jsonContent");
+        if (jsonContent == null || jsonContent.isEmpty()) {
+            call.reject("Missing backup JSON data");
+            return;
+        }
+        byte[] bytes = jsonContent.getBytes(StandardCharsets.UTF_8);
+        writeBytesToDownloads(fileName, "application/json", bytes, call);
     }
 }
 `;
@@ -127,4 +143,4 @@ public class MainActivity extends BridgeActivity {
 
 fs.writeFileSync(path.join(pkgDir, 'NativePrintPlugin.java'), pluginJava, 'utf8');
 fs.writeFileSync(path.join(pkgDir, 'MainActivity.java'), mainActivityJava, 'utf8');
-console.log('Patched Android NativePrintPlugin (Print + Direct Downloads Save) successfully.');
+console.log('Patched Android NativePrintPlugin (Print + PDF & JSON Downloads Save).');

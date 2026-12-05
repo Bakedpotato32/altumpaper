@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Image as ImageIcon, Plus, Trash2, X } from 'lucide-react';
+import { Check, GitBranch, Image as ImageIcon, Plus, Trash2, X } from 'lucide-react';
+import { ASSERTION_OPTIONS_EN, ASSERTION_OPTIONS_HI } from '../lib/presets';
 import { MatchPair, QuestionItem, QuestionType } from '../lib/types';
 import { MathText } from './MathText';
 
@@ -17,6 +18,8 @@ const TYPES: { id: QuestionType; label: string }[] = [
   { id: 'fill', label: 'Fill Blank' },
   { id: 'tf', label: 'True/False' },
   { id: 'match', label: 'Match' },
+  { id: 'assertion', label: 'A–R' },
+  { id: 'passage', label: 'Passage' },
 ];
 
 const QUICK_SYMBOLS = [
@@ -42,10 +45,18 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
   onOpenDiagramStudio,
 }) => {
   const [draft, setDraft] = useState<QuestionItem | null>(question);
+  const [showOrBox, setShowOrBox] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
-    setDraft(question ? JSON.parse(JSON.stringify(question)) : null);
+    if (question) {
+      const cloned: QuestionItem = JSON.parse(JSON.stringify(question));
+      setDraft(cloned);
+      setShowOrBox(Boolean(cloned.orText));
+    } else {
+      setDraft(null);
+      setShowOrBox(false);
+    }
   }, [question]);
 
   if (!draft) return null;
@@ -76,6 +87,20 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
         { left: 'Item 1', right: 'Match 1' },
         { left: 'Item 2', right: 'Match 2' },
       ];
+    }
+    if (type === 'assertion') {
+      if (!next.text) next.text = 'Choose the correct option for the following statements:';
+      if (!next.assertionText) next.assertionText = '';
+      if (!next.reasonText) next.reasonText = '';
+      if (typeof next.showAssertionOptions !== 'boolean') next.showAssertionOptions = true;
+    }
+    if (type === 'passage') {
+      if (!next.text) next.text = 'Read the passage carefully and answer the questions below:';
+      if (!next.passageTitle) next.passageTitle = 'Unseen Passage / Case Study';
+      if (!next.passageText) next.passageText = '';
+      if (!next.subParts || next.subParts.length === 0) {
+        next.subParts = ['Question 1 based on the passage?', 'Question 2 based on the passage?'];
+      }
     }
     setDraft(next);
   };
@@ -168,7 +193,7 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
 
           <textarea
             ref={textareaRef}
-            rows={3}
+            rows={draft.type === 'assertion' || draft.type === 'passage' ? 2 : 3}
             value={draft.text}
             onChange={(e) => setDraft({ ...draft, text: e.target.value })}
             placeholder="Write question text (use $...$ for Math formulas)..."
@@ -177,11 +202,108 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
 
           {draft.text.includes('$') && (
             <div className="p-2.5 rounded-xl bg-white border border-slate-200 text-xs text-black">
-              <span className="text-[10px] font-bold text-sky-600 block mb-0.5">Live Math Preview:</span>
+              <span className="text-[10px] font-bold text-sky-600 block mb-0.5">
+                Live Math Preview:
+              </span>
               <MathText text={draft.text} />
             </div>
           )}
         </div>
+
+        {/* Assertion–Reason Fields */}
+        {draft.type === 'assertion' && (
+          <div className="space-y-2 p-3 rounded-2xl bg-sky-50/70 border border-sky-200/70">
+            <div>
+              <label className="text-[11px] font-bold text-slate-700">Assertion (A)</label>
+              <textarea
+                rows={2}
+                value={draft.assertionText || ''}
+                onChange={(e) => setDraft({ ...draft, assertionText: e.target.value })}
+                placeholder="Write Assertion (A) statement..."
+                className="glass-input w-full rounded-xl p-2.5 text-xs mt-0.5"
+              />
+            </div>
+            <div>
+              <label className="text-[11px] font-bold text-slate-700">Reason (R)</label>
+              <textarea
+                rows={2}
+                value={draft.reasonText || ''}
+                onChange={(e) => setDraft({ ...draft, reasonText: e.target.value })}
+                placeholder="Write Reason (R) statement..."
+                className="glass-input w-full rounded-xl p-2.5 text-xs mt-0.5"
+              />
+            </div>
+
+            <div className="flex items-center justify-between pt-1">
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={draft.showAssertionOptions !== false}
+                  onChange={(e) =>
+                    setDraft({ ...draft, showAssertionOptions: e.target.checked })
+                  }
+                  className="accent-sky-500 w-4 h-4"
+                />
+                Show 4 CBSE Options
+              </label>
+
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraft({
+                      ...draft,
+                      showAssertionOptions: true,
+                      options: [...ASSERTION_OPTIONS_EN],
+                    })
+                  }
+                  className="btn-bouncy px-2 py-1 rounded-lg bg-white border border-sky-200 text-[10px] font-bold text-sky-700"
+                >
+                  Fill EN
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraft({
+                      ...draft,
+                      showAssertionOptions: true,
+                      options: [...ASSERTION_OPTIONS_HI],
+                    })
+                  }
+                  className="btn-bouncy px-2 py-1 rounded-lg bg-white border border-pink-200 text-[10px] font-bold text-pink-700"
+                >
+                  Fill हिन्दी
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Passage / Case Study Fields */}
+        {draft.type === 'passage' && (
+          <div className="space-y-2 p-3 rounded-2xl bg-amber-50/70 border border-amber-200/70">
+            <div>
+              <label className="text-[11px] font-bold text-slate-700">Box Title (Optional)</label>
+              <input
+                type="text"
+                value={draft.passageTitle || ''}
+                onChange={(e) => setDraft({ ...draft, passageTitle: e.target.value })}
+                placeholder="e.g. Case Study / Unseen Passage / गद्यांश"
+                className="glass-input w-full rounded-xl px-2.5 py-1.5 text-xs font-semibold mt-0.5"
+              />
+            </div>
+            <div>
+              <label className="text-[11px] font-bold text-slate-700">Passage / Case Text</label>
+              <textarea
+                rows={4}
+                value={draft.passageText || ''}
+                onChange={(e) => setDraft({ ...draft, passageText: e.target.value })}
+                placeholder="Paste the reading passage, poem, or case study paragraph here..."
+                className="glass-input w-full rounded-xl p-2.5 text-xs mt-0.5"
+              />
+            </div>
+          </div>
+        )}
 
         {/* Diagram Attachment */}
         <div className="flex items-center justify-between p-2.5 rounded-2xl bg-white/85 border border-slate-200/80">
@@ -311,11 +433,13 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
           </div>
         )}
 
-        {/* Sub-Parts */}
-        {draft.type !== 'mcq' && draft.type !== 'match' && (
+        {/* Sub-Parts (used for Short/Long/Passage) */}
+        {draft.type !== 'mcq' && draft.type !== 'match' && draft.type !== 'assertion' && (
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <label className="text-[11px] font-bold text-slate-600">Sub-Parts (Optional)</label>
+              <label className="text-[11px] font-bold text-slate-600">
+                {draft.type === 'passage' ? 'Questions Based on Passage' : 'Sub-Parts (Optional)'}
+              </label>
               <button
                 type="button"
                 onClick={() =>
@@ -323,7 +447,7 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                 }
                 className="text-[11px] font-bold text-sky-600 flex items-center gap-0.5"
               >
-                <Plus className="w-3 h-3" /> Add Sub-Part
+                <Plus className="w-3 h-3" /> Add Question
               </button>
             </div>
             {(draft.subParts || []).map((sp, idx) => (
@@ -351,6 +475,59 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
           </div>
         )}
 
+        {/* Internal Choice (OR / अथवा) */}
+        {draft.type !== 'passage' && (
+          <div className="rounded-2xl bg-pink-50/60 border border-pink-200/70 p-3 space-y-2">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <GitBranch className="w-4 h-4 text-pink-600" />
+                <div>
+                  <div className="text-xs font-extrabold text-slate-800">
+                    Internal Choice (OR / अथवा)
+                  </div>
+                  <div className="text-[10px] text-slate-500">
+                    Shares the same [{draft.marks}] marks — never double-counted
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !showOrBox;
+                  setShowOrBox(next);
+                  if (!next) {
+                    setDraft({ ...draft, orText: undefined, orAnswer: undefined });
+                  }
+                }}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                  showOrBox ? 'bg-pink-500 text-white' : 'bg-white text-pink-600 border border-pink-200'
+                }`}
+              >
+                {showOrBox ? 'Remove' : '+ Add OR'}
+              </button>
+            </div>
+
+            {showOrBox && (
+              <div className="space-y-2 pt-1">
+                <textarea
+                  rows={2}
+                  value={draft.orText || ''}
+                  onChange={(e) => setDraft({ ...draft, orText: e.target.value })}
+                  placeholder="Write the alternate OR / अथवा question here..."
+                  className="glass-input w-full rounded-xl p-2.5 text-xs"
+                />
+                <input
+                  type="text"
+                  value={draft.orAnswer || ''}
+                  onChange={(e) => setDraft({ ...draft, orAnswer: e.target.value })}
+                  placeholder="Optional Answer Key for OR question..."
+                  className="glass-input w-full rounded-xl px-2.5 py-1.5 text-xs"
+                />
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Answer Key Field */}
         <div className="space-y-1">
           <label className="text-[11px] font-bold text-slate-500">
@@ -368,7 +545,11 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
         <button
           type="button"
           onClick={() => {
-            onSave(draft);
+            onSave({
+              ...draft,
+              orText: showOrBox && draft.orText?.trim() ? draft.orText.trim() : undefined,
+              orAnswer: showOrBox && draft.orAnswer?.trim() ? draft.orAnswer.trim() : undefined,
+            });
             onClose();
           }}
           className="btn-bouncy w-full py-3.5 rounded-2xl bg-slate-900 text-white font-extrabold text-xs shadow-md flex items-center justify-center gap-1.5"

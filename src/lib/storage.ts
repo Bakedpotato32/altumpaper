@@ -1,13 +1,24 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Clipboard } from '@capacitor/clipboard';
 import { DEFAULT_SCHOOLS } from './presets';
-import { ExamPaper, SchoolPreset } from './types';
+import {
+  BankQuestion,
+  ExamPaper,
+  QuestionItem,
+  QuestionSection,
+  SchoolPreset,
+} from './types';
 
 const SCHOOLS_KEY = 'altumpaper_schools_v1';
 const VAULT_KEY = 'altumpaper_vault_v1';
+const BANK_KEY = 'altumpaper_qbank_v1';
 
 interface NativePrintPlugin {
   print(options: { jobName: string; landscape?: boolean }): Promise<void>;
+  saveJsonToDownloads(options: {
+    fileName: string;
+    jsonContent: string;
+  }): Promise<{ savedPath: string }>;
 }
 
 const NativePrint = registerPlugin<NativePrintPlugin>('NativePrint');
@@ -27,7 +38,7 @@ export function saveSchools(schools: SchoolPreset[]): void {
   try {
     localStorage.setItem(SCHOOLS_KEY, JSON.stringify(schools));
   } catch {
-    // ignore storage quota errors
+    // ignore quota errors
   }
 }
 
@@ -48,7 +59,6 @@ export function savePaperToVault(paper: ExamPaper): ExamPaper[] {
   try {
     localStorage.setItem(VAULT_KEY, JSON.stringify(updated));
   } catch {
-    // If localStorage is full (large diagrams), keep newest 20
     try {
       localStorage.setItem(VAULT_KEY, JSON.stringify(updated.slice(0, 20)));
     } catch {
@@ -66,6 +76,122 @@ export function deletePaperFromVault(id: string): ExamPaper[] {
     // ignore
   }
   return updated;
+}
+
+// ===== Offline Question Bank =====
+export function loadQuestionBank(): BankQuestion[] {
+  try {
+    const raw = localStorage.getItem(BANK_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveQuestionToBank(
+  question: QuestionItem,
+  className: string,
+  subject: string
+): BankQuestion[] {
+  const current = loadQuestionBank();
+  const entry: BankQuestion = {
+    bankId: 'bank-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+    className: className || 'General',
+    subject: subject || 'General',
+    savedAt: Date.now(),
+    question: JSON.parse(JSON.stringify(question)),
+  };
+  const updated = [entry, ...current].slice(0, 300);
+  try {
+    localStorage.setItem(BANK_KEY, JSON.stringify(updated));
+  } catch {
+    // ignore
+  }
+  return updated;
+}
+
+export function deleteQuestionFromBank(bankId: string): BankQuestion[] {
+  const updated = loadQuestionBank().filter((b) => b.bankId !== bankId);
+  try {
+    localStorage.setItem(BANK_KEY, JSON.stringify(updated));
+  } catch {
+    // ignore
+  }
+  return updated;
+}
+
+// ===== 1-Tap Backup & Restore =====
+export async function exportBackupToDownloads(
+  schools: SchoolPreset[],
+  vault: ExamPaper[],
+  questionBank: BankQuestion[]
+): Promise<{ savedPath: string }> {
+  const dateStamp = new Date().toISOString().slice(0, 10);
+  const fileName = `AltumPaper_Backup_${dateStamp}.json`;
+  const payload = JSON.stringify(
+    {
+      app: 'AltumPaper',
+      version: 3,
+      exportedAt: Date.now(),
+      schools,
+      vault,
+      questionBank,
+    },
+    null,
+    2
+  );
+
+  if (Capacitor.isNativePlatform()) {
+    const res = await NativePrint.saveJsonToDownloads({
+      fileName,
+      jsonContent: payload,
+    });
+    return { savedPath: res.savedPath || `Downloads/${fileName}` };
+  }
+
+  const blob = new Blob([payload], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  return { savedPath: fileName };
+}
+
+export function restoreBackupFromJSON(rawText: string): {
+  schools?: SchoolPreset[];
+  vault?: ExamPaper[];
+  questionBank?: BankQuestion[];
+  error?: string;
+} {
+  try {
+    const parsed = JSON.parse(rawText);
+    if (!parsed || typeof parsed !== 'object') {
+      return { error: 'Invalid backup file.' };
+    }
+
+    const schools: SchoolPreset[] =
+      Array.isArray(parsed.schools) && parsed.schools.length > 0
+        ? parsed.schools
+        : loadSchools();
+    const vault: ExamPaper[] = Array.isArray(parsed.vault) ? parsed.vault : loadVault();
+    const questionBank: BankQuestion[] = Array.isArray(parsed.questionBank)
+      ? parsed.questionBank
+      : loadQuestionBank();
+
+    saveSchools(schools);
+    localStorage.setItem(VAULT_KEY, JSON.stringify(vault));
+    localStorage.setItem(BANK_KEY, JSON.stringify(questionBank));
+
+    return { schools, vault, questionBank };
+  } catch (err: any) {
+    return { error: `Could not read backup JSON: ${err?.message || 'syntax error'}` };
+  }
 }
 
 export async function copyToClipboard(text: string): Promise<boolean> {
@@ -122,9 +248,17 @@ export async function triggerPrintPDF(jobName: string, landscape = false): Promi
   }
 }
 
+export function calculateSectionMarks(sec: QuestionSection): number {
+  const marksList = sec.questions.map((q) => Number(q.marks) || 0);
+  if (sec.attemptAny && sec.attemptAny > 0 && sec.attemptAny < marksList.length) {
+    return [...marksList]
+      .sort((a, b) => b - a)
+      .slice(0, sec.attemptAny)
+      .reduce((s, m) => s + m, 0);
+  }
+  return marksList.reduce((s, m) => s + m, 0);
+}
+
 export function calculatePaperMarks(paper: ExamPaper): number {
-  return paper.sections.reduce(
-    (sum, sec) => sum + sec.questions.reduce((qSum, q) => qSum + (Number(q.marks) || 0), 0),
-    0
-  );
+  return paper.sections.reduce((sum, sec) => sum + calculateSectionMarks(sec), 0);
 }

@@ -16,21 +16,27 @@ import {
   PenLine,
   Plus,
   Printer,
+  Redo2,
   Scissors,
+  Shuffle,
   SlidersHorizontal,
   Trash2,
+  Undo2,
   X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 import { exportSheetToPDF } from '../lib/pdfExport';
-import { calculatePaperMarks, triggerPrintPDF } from '../lib/storage';
+import { ASSERTION_OPTIONS_EN, ASSERTION_OPTIONS_HI } from '../lib/presets';
+import { generateShuffledSet } from '../lib/shuffler';
+import { calculatePaperMarks, calculateSectionMarks, triggerPrintPDF } from '../lib/storage';
 import {
   ExamPaper,
   HeaderStyle,
   LayoutSettings,
   QuestionItem,
   QuestionSection,
+  SetCode,
 } from '../lib/types';
 import { MathText } from './MathText';
 
@@ -40,11 +46,15 @@ interface PreviewStudioProps {
   onEditQuestion: (sectionId: string, question: QuestionItem) => void;
   onQuickDiagram: (sectionId: string, question: QuestionItem) => void;
   onSheetToggle?: (open: boolean) => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
   onToast: (msg: string) => void;
 }
 
-const A4_WIDTH_PX = 794;  // 210mm at 96dpi
-const A4_HEIGHT_PX = 1123; // 297mm at 96dpi
+const A4_WIDTH_PX = 794;
+const A4_HEIGHT_PX = 1123;
 
 export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   paper,
@@ -52,10 +62,15 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   onEditQuestion,
   onQuickDiagram,
   onSheetToggle,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
   onToast,
 }) => {
   const [showLayoutSheet, setShowLayoutSheet] = useState(false);
   const [selectedQ, setSelectedQ] = useState<{ secId: string; qId: string } | null>(null);
+  const [shuffleMcqOpts, setShuffleMcqOpts] = useState(true);
   const [isExporting, setIsExporting] = useState(false);
   const [fitScale, setFitScale] = useState(0.45);
   const [zoomMul, setZoomMul] = useState(1);
@@ -66,12 +81,16 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   const actualMarks = calculatePaperMarks(paper);
   const marksDiff = actualMarks - paper.meta.maxMarks;
   const { layout, meta } = paper;
+  const isHi = meta.language === 'hi';
   const headerStyle: HeaderStyle = layout.headerStyle || 'classic';
   const isWorksheet = Boolean(layout.worksheetMode);
+  const showWatermark = Boolean(layout.showWatermark);
+  const showFooter = layout.showFooter !== false;
   const shortLines = layout.worksheetShortLines ?? 3;
   const longLines = layout.worksheetLongLines ?? 6;
   const effectiveScale = Math.min(1.4, fitScale * zoomMul);
-  const overflowsPage1 = !layout.twoUp && sheetHeight > A4_HEIGHT_PX + 10;
+  const hasManualBreak = paper.sections.some((s) => s.pageBreakBefore);
+  const overflowsPage1 = !layout.twoUp && (sheetHeight > A4_HEIGHT_PX + 10 || hasManualBreak);
 
   useEffect(() => {
     onSheetToggle?.(showLayoutSheet);
@@ -121,6 +140,53 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
     });
   };
 
+  const toggleSectionBreak = (sec: QuestionSection) => {
+    const next = !sec.pageBreakBefore;
+    onChangePaper({
+      ...paper,
+      sections: paper.sections.map((s) =>
+        s.id === sec.id ? { ...s, pageBreakBefore: next } : s
+      ),
+    });
+    onToast(
+      next
+        ? `"${sec.title}" will start on a new PDF page`
+        : `Removed page break before "${sec.title}"`
+    );
+  };
+
+  const cycleAttemptAny = (sec: QuestionSection) => {
+    const maxQ = sec.questions.length;
+    if (maxQ <= 1) {
+      onToast('Add at least 2 questions to use "Attempt Any"');
+      return;
+    }
+    const current = sec.attemptAny && sec.attemptAny < maxQ ? sec.attemptAny : 0;
+    const next = current === 0 ? maxQ - 1 : current > 1 ? current - 1 : 0;
+    onChangePaper({
+      ...paper,
+      sections: paper.sections.map((s) =>
+        s.id === sec.id ? { ...s, attemptAny: next > 0 ? next : undefined } : s
+      ),
+    });
+    onToast(
+      next > 0
+        ? `Set "${sec.title}" to Attempt Any ${next}`
+        : `Set "${sec.title}" to All Compulsory`
+    );
+  };
+
+  const handleShuffleSet = (code: SetCode) => {
+    if (!code) {
+      onChangePaper({ ...paper, meta: { ...paper.meta, setCode: '' } });
+      onToast('Cleared Set label');
+      return;
+    }
+    const shuffled = generateShuffledSet(paper, code, shuffleMcqOpts);
+    onChangePaper(shuffled);
+    onToast(`Generated Set ${code} (questions${shuffleMcqOpts ? ' & MCQ options' : ''} shuffled)`);
+  };
+
   const moveQuestion = (secId: string, qId: string, dir: -1 | 1) => {
     const sections = paper.sections.map((sec) => {
       if (sec.id !== secId) return sec;
@@ -144,7 +210,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
       .filter((sec) => sec.questions.length > 0 || paper.sections.length === 1);
     onChangePaper({ ...paper, sections });
     setSelectedQ(null);
-    onToast('Question removed');
+    onToast('Question removed (tap Undo to restore)');
   };
 
   const addQuestionToSection = (secId: string) => {
@@ -190,7 +256,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   };
 
   const handleAutoFit = () => {
-    if (!overflowsPage1) {
+    if (sheetHeight <= A4_HEIGHT_PX + 10) {
       onToast('Already fits cleanly on 1 A4 page!');
       return;
     }
@@ -208,15 +274,15 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   };
 
   const getFileBaseName = () => {
+    const setPart = meta.setCode ? `_Set_${meta.setCode}` : '';
     const suffix = layout.showAnswerKey
       ? '_AnswerKey'
       : isWorksheet
       ? '_Worksheet'
       : '';
-    return `${meta.className}_${meta.subject}_${meta.examName}${suffix}`;
+    return `${meta.className}_${meta.subject}_${meta.examName}${setPart}${suffix}`;
   };
 
-  // Dedicated Direct .PDF File Export
   const handleExportPDF = async () => {
     if (!sheetRef.current || isExporting) return;
     setSelectedQ(null);
@@ -225,7 +291,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
 
     try {
       const res = await exportSheetToPDF(sheetRef.current, getFileBaseName());
-      onToast(`PDF ready: ${res.savedPath || 'Exported'}`);
+      onToast(`PDF saved: ${res.savedPath}`);
     } catch (err: any) {
       onToast(`PDF export failed: ${err?.message || 'Try again'}`);
     } finally {
@@ -233,7 +299,6 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
     }
   };
 
-  // Optional Direct Print Dialog (inside Layout sheet)
   const handleDirectPrint = async () => {
     setSelectedQ(null);
     setShowLayoutSheet(false);
@@ -266,6 +331,13 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
       })()
     : null;
 
+  const renderSetBadge = () =>
+    meta.setCode ? (
+      <span className="px-2 py-0.5 border-[1.2pt] border-black font-extrabold uppercase text-[9pt] shrink-0">
+        SET - {meta.setCode}
+      </span>
+    ) : null;
+
   const renderWritingLines = (count: number) => (
     <div className="mt-1.5 mb-1 space-y-0">
       {Array.from({ length: count }).map((_, idx) => (
@@ -280,7 +352,6 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
 
   const renderStudentStrip = () => {
     if (!isWorksheet || layout.showAnswerKey || headerStyle === 'cbse') return null;
-    const isHi = meta.language === 'hi';
     return (
       <div
         className="flex items-center justify-between gap-4 border-t border-black mt-1.5 pt-1.5 font-bold"
@@ -302,8 +373,9 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
     if (headerStyle === 'cbse') {
       return (
         <div className="border-b-[1.4pt] border-black pb-2 mb-2.5">
-          <div className="flex justify-between text-[8.5pt] font-bold mb-1">
+          <div className="flex justify-between items-center text-[8.5pt] font-bold mb-1 gap-2">
             <span>{isWorksheet ? 'Name: ________________________' : 'Roll No.: ______________'}</span>
+            {renderSetBadge()}
             <span>
               {isWorksheet
                 ? 'Roll No.: _________'
@@ -363,8 +435,11 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
             <div className="font-extrabold uppercase" style={{ fontSize: `${layout.fontSize + 2.5}pt` }}>
               {meta.schoolName}
             </div>
-            <div className="font-bold uppercase" style={{ fontSize: `${layout.fontSize}pt` }}>
-              {meta.examName} ({meta.session}) {layout.showAnswerKey ? '[KEY]' : ''}
+            <div className="flex items-center gap-1.5">
+              {renderSetBadge()}
+              <div className="font-bold uppercase" style={{ fontSize: `${layout.fontSize}pt` }}>
+                {meta.examName} ({meta.session}) {layout.showAnswerKey ? '[KEY]' : ''}
+              </div>
             </div>
           </div>
           <div
@@ -383,7 +458,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
 
     return (
       <div className={`border-b-[1.3pt] border-black ${layout.compactHeader ? 'pb-1.5 mb-2' : 'pb-2.5 mb-3'}`}>
-        <div className="flex items-center justify-center gap-3 text-center">
+        <div className="flex items-center justify-center gap-3 text-center relative">
           {meta.logoBase64 && (
             <img src={meta.logoBase64} alt="Logo" className="w-11 h-11 object-contain shrink-0" />
           )}
@@ -410,7 +485,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               </div>
             )}
 
-            <div className="flex items-center justify-center gap-2 mt-0.5 font-bold">
+            <div className="flex items-center justify-center gap-2 mt-0.5 font-bold flex-wrap">
               <span
                 contentEditable={!isDuplicate}
                 suppressContentEditableWarning
@@ -421,6 +496,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                 {meta.examName}
               </span>
               {meta.session && <span style={{ fontSize: `${layout.fontSize}pt` }}>({meta.session})</span>}
+              {renderSetBadge()}
               {layout.showAnswerKey && (
                 <span className="px-2 py-0.5 border border-black font-extrabold uppercase text-[9pt]">
                   ANSWER KEY
@@ -466,234 +542,423 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
           fontSize: `${layout.fontSize}pt`,
           lineHeight: layout.lineHeight,
         }}
-        className={`w-full ${layout.showBorder ? 'border-[1.4pt] border-black p-[4mm]' : ''}`}
+        className={`relative w-full overflow-hidden ${
+          layout.showBorder ? 'border-[1.4pt] border-black p-[4mm]' : ''
+        }`}
       >
-        {renderHeader(isDuplicate)}
-
-        {layout.showAnswerKey ? (
-          <div className={layout.columns === 2 ? 'exam-two-col' : 'space-y-2'}>
-            {paper.sections.map((sec) => (
-              <div key={sec.id} className="mb-2.5">
-                <div className="font-bold uppercase border-b border-black pb-0.5 mb-1">
-                  {sec.title}
-                </div>
-                <div className="space-y-1">
-                  {sec.questions.map((q) => {
-                    globalQNum += 1;
-                    return (
-                      <div key={q.id} className="q-block flex items-start gap-2">
-                        <span className="font-bold shrink-0">Q{globalQNum}.</span>
-                        <div className="flex-1">
-                          {q.answer ? (
-                            <MathText text={q.answer} />
-                          ) : (
-                            <span className="italic">(No answer saved)</span>
-                          )}
-                        </div>
-                        {layout.showMarksBadge && (
-                          <span className="font-bold shrink-0">[{q.marks}]</span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className={layout.columns === 2 ? 'exam-two-col' : 'space-y-3'}>
-            {paper.sections.map((sec) => (
-              <div key={sec.id} className="mb-2.5">
-                <div className="flex items-center justify-between border-b border-black pb-0.5 mb-1.5">
-                  <div>
-                    <div
-                      contentEditable={!isDuplicate}
-                      suppressContentEditableWarning
-                      onBlur={(e) => updateSectionTitle(sec.id, e.currentTarget.textContent || '')}
-                      className="exam-editable font-bold uppercase"
-                    >
-                      {sec.title}
-                    </div>
-                    {sec.instruction && (
-                      <div
-                        contentEditable={!isDuplicate}
-                        suppressContentEditableWarning
-                        onBlur={(e) =>
-                          updateSectionInstruction(sec.id, e.currentTarget.textContent || '')
-                        }
-                        className="exam-editable italic"
-                        style={{ fontSize: `${Math.max(8, layout.fontSize - 1)}pt` }}
-                      >
-                        {sec.instruction}
-                      </div>
-                    )}
-                  </div>
-
-                  {!isDuplicate && (
-                    <div className="no-print flex items-center gap-1 opacity-70 hover:opacity-100">
-                      <button
-                        type="button"
-                        onClick={() => addQuestionToSection(sec.id)}
-                        className="px-2 py-0.5 rounded bg-sky-100 text-sky-700 text-[8.5pt] font-bold flex items-center gap-0.5"
-                      >
-                        <Plus className="w-3 h-3" /> Q
-                      </button>
-                      {paper.sections.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => deleteSection(sec.id)}
-                          className="p-0.5 rounded bg-rose-100 text-rose-600"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                <div className="space-y-2">
-                  {sec.questions.map((q) => {
-                    globalQNum += 1;
-                    const isSelected =
-                      !isDuplicate &&
-                      selectedQ?.secId === sec.id &&
-                      selectedQ?.qId === q.id;
-                    const alignClass =
-                      q.diagramAlign === 'left'
-                        ? 'justify-start'
-                        : q.diagramAlign === 'right'
-                        ? 'justify-end'
-                        : 'justify-center';
-                    const hasSubParts = Boolean(q.subParts && q.subParts.length > 0);
-                    const needsWorksheetLines =
-                      isWorksheet && (q.type === 'short' || q.type === 'long');
-
-                    return (
-                      <div
-                        key={q.id}
-                        onClick={(e) => {
-                          if (isDuplicate) return;
-                          e.stopPropagation();
-                          setSelectedQ(isSelected ? null : { secId: sec.id, qId: q.id });
-                        }}
-                        className={`q-block rounded transition-all ${
-                          !isDuplicate ? 'cursor-pointer' : ''
-                        } ${
-                          isSelected
-                            ? 'ring-2 ring-sky-500 bg-sky-50/70 px-1 py-0.5'
-                            : ''
-                        }`}
-                      >
-                        <div className="flex items-start gap-1.5">
-                          <span className="font-bold shrink-0">Q{globalQNum}.</span>
-                          <div className="flex-1 min-w-0">
-                            <div>
-                              <MathText text={q.text} />
-                              {q.type === 'tf' && (
-                                <span className="font-bold ml-2">[ True / False ]</span>
-                              )}
-                            </div>
-
-                            {q.diagram && (
-                              <div className={`flex ${alignClass} my-1.5`}>
-                                <img
-                                  src={q.diagram}
-                                  alt="Question Diagram"
-                                  style={{ width: `${q.diagramWidth || 45}%` }}
-                                  className="max-w-full object-contain"
-                                />
-                              </div>
-                            )}
-
-                            {q.type === 'mcq' && q.options && q.options.length > 0 && (
-                              <div className={`grid ${mcqGridClass} gap-x-3 gap-y-0.5 mt-1 pl-1`}>
-                                {q.options.map((opt, oIdx) => (
-                                  <div key={oIdx} className="flex items-start gap-1">
-                                    <span className="font-semibold shrink-0">
-                                      ({String.fromCharCode(97 + oIdx)})
-                                    </span>
-                                    <MathText text={opt} />
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-
-                            {hasSubParts && (
-                              <div className="mt-1 pl-3 space-y-1">
-                                {q.subParts!.map((sp, sIdx) => (
-                                  <div key={sIdx}>
-                                    <div className="flex items-start gap-1">
-                                      <span className="font-semibold shrink-0">
-                                        ({String.fromCharCode(105 + sIdx)})
-                                      </span>
-                                      <MathText text={sp} />
-                                    </div>
-                                    {needsWorksheetLines && renderWritingLines(2)}
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-
-                            {q.type === 'match' && q.matchPairs && q.matchPairs.length > 0 && (
-                              <table className="w-full mt-1.5 border-collapse border border-black">
-                                <thead>
-                                  <tr>
-                                    <th className="border border-black px-2 py-0.5 text-left font-bold w-1/2">
-                                      Column A
-                                    </th>
-                                    <th className="border border-black px-2 py-0.5 text-left font-bold w-1/2">
-                                      Column B
-                                    </th>
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  {q.matchPairs.map((pair, pIdx) => (
-                                    <tr key={pIdx}>
-                                      <td className="border border-black px-2 py-0.5">
-                                        <span className="font-semibold mr-1">{pIdx + 1}.</span>
-                                        <MathText text={pair.left} />
-                                      </td>
-                                      <td className="border border-black px-2 py-0.5">
-                                        <span className="font-semibold mr-1">
-                                          ({String.fromCharCode(97 + pIdx)})
-                                        </span>
-                                        <MathText text={pair.right} />
-                                      </td>
-                                    </tr>
-                                  ))}
-                                </tbody>
-                              </table>
-                            )}
-
-                            {needsWorksheetLines &&
-                              !hasSubParts &&
-                              renderWritingLines(q.type === 'long' ? longLines : shortLines)}
-                          </div>
-
-                          {layout.showMarksBadge && (
-                            <span className="font-bold shrink-0 pl-1">[{q.marks}]</span>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-
-            {!isDuplicate && (
-              <div className="no-print pt-2 flex justify-center">
-                <button
-                  type="button"
-                  onClick={addSection}
-                  className="px-3 py-1 rounded-full border border-dashed border-sky-400 text-sky-700 text-[9.5pt] font-bold flex items-center gap-1"
-                >
-                  <FilePlus2 className="w-3.5 h-3.5" /> Add Section
-                </button>
-              </div>
-            )}
+        {/* Subtle Diagonal Monochrome School Watermark */}
+        {showWatermark && (
+          <div className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-hidden z-0">
+            <div
+              className="font-extrabold uppercase tracking-widest text-center whitespace-nowrap"
+              style={{
+                fontSize: '36pt',
+                opacity: 0.06,
+                transform: 'rotate(-32deg)',
+                color: '#000000',
+              }}
+            >
+              {meta.schoolName}
+            </div>
           </div>
         )}
+
+        <div className="relative z-10">
+          {renderHeader(isDuplicate)}
+
+          {layout.showAnswerKey ? (
+            <div className={layout.columns === 2 ? 'exam-two-col' : 'space-y-2'}>
+              {paper.sections.map((sec) => (
+                <div key={sec.id} className="mb-2.5">
+                  <div className="font-bold uppercase border-b border-black pb-0.5 mb-1">
+                    {sec.title}
+                  </div>
+                  <div className="space-y-1">
+                    {sec.questions.map((q) => {
+                      globalQNum += 1;
+                      return (
+                        <div key={q.id} className="q-block flex items-start gap-2">
+                          <span className="font-bold shrink-0">Q{globalQNum}.</span>
+                          <div className="flex-1">
+                            <div>
+                              {q.answer ? (
+                                <MathText text={q.answer} />
+                              ) : (
+                                <span className="italic">(No answer saved)</span>
+                              )}
+                            </div>
+                            {q.orText && (
+                              <div className="mt-0.5 pl-2 border-l border-black">
+                                <span className="font-bold mr-1">
+                                  {isHi ? 'अथवा:' : 'OR:'}
+                                </span>
+                                {q.orAnswer ? (
+                                  <MathText text={q.orAnswer} />
+                                ) : (
+                                  <span className="italic">(No OR answer saved)</span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                          {layout.showMarksBadge && (
+                            <span className="font-bold shrink-0">[{q.marks}]</span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className={layout.columns === 2 ? 'exam-two-col' : 'space-y-3'}>
+              {paper.sections.map((sec, secIdx) => {
+                const hasAttemptAny =
+                  Boolean(sec.attemptAny) &&
+                  sec.attemptAny! > 0 &&
+                  sec.attemptAny! < sec.questions.length;
+                const secMarks = calculateSectionMarks(sec);
+
+                return (
+                  <div
+                    key={sec.id}
+                    data-page-break={sec.pageBreakBefore && secIdx > 0 ? 'true' : undefined}
+                    className={`mb-2.5 ${sec.pageBreakBefore && secIdx > 0 ? 'break-before-page' : ''}`}
+                  >
+                    {/* Visual screen-only Page Break banner */}
+                    {!isDuplicate && sec.pageBreakBefore && secIdx > 0 && (
+                      <div className="no-print flex items-center gap-2 my-2">
+                        <div className="flex-1 border-t-2 border-dashed border-sky-500" />
+                        <span className="px-2 py-0.5 rounded-full bg-sky-500 text-white text-[8pt] font-bold">
+                          Starts on Next Page in PDF
+                        </span>
+                        <div className="flex-1 border-t-2 border-dashed border-sky-500" />
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between border-b border-black pb-0.5 mb-1.5 gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span
+                            contentEditable={!isDuplicate}
+                            suppressContentEditableWarning
+                            onBlur={(e) =>
+                              updateSectionTitle(sec.id, e.currentTarget.textContent || '')
+                            }
+                            className="exam-editable font-bold uppercase"
+                          >
+                            {sec.title}
+                          </span>
+                          {hasAttemptAny && (
+                            <span
+                              className="font-bold italic"
+                              style={{ fontSize: `${Math.max(8, layout.fontSize - 1)}pt` }}
+                            >
+                              (
+                              {isHi
+                                ? `किन्हीं ${sec.attemptAny} प्रश्नों के उत्तर दीजिए`
+                                : `Attempt any ${sec.attemptAny}`}
+                              {layout.showMarksBadge ? ` — ${secMarks} Marks` : ''})
+                            </span>
+                          )}
+                        </div>
+                        {sec.instruction && (
+                          <div
+                            contentEditable={!isDuplicate}
+                            suppressContentEditableWarning
+                            onBlur={(e) =>
+                              updateSectionInstruction(sec.id, e.currentTarget.textContent || '')
+                            }
+                            className="exam-editable italic"
+                            style={{ fontSize: `${Math.max(8, layout.fontSize - 1)}pt` }}
+                          >
+                            {sec.instruction}
+                          </div>
+                        )}
+                      </div>
+
+                      {!isDuplicate && (
+                        <div className="no-print flex items-center gap-1 opacity-75 hover:opacity-100 shrink-0">
+                          {secIdx > 0 && !layout.twoUp && (
+                            <button
+                              type="button"
+                              onClick={() => toggleSectionBreak(sec)}
+                              className={`px-1.5 py-0.5 rounded text-[8pt] font-bold ${
+                                sec.pageBreakBefore
+                                  ? 'bg-sky-500 text-white'
+                                  : 'bg-slate-100 text-slate-600'
+                              }`}
+                              title="Force new PDF page before this section"
+                            >
+                              Break
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => cycleAttemptAny(sec)}
+                            className={`px-2 py-0.5 rounded text-[8pt] font-bold ${
+                              hasAttemptAny
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
+                            title="Toggle Attempt Any X for this section"
+                          >
+                            {hasAttemptAny ? `Any ${sec.attemptAny}` : 'Any: All'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => addQuestionToSection(sec.id)}
+                            className="px-2 py-0.5 rounded bg-sky-100 text-sky-700 text-[8.5pt] font-bold flex items-center gap-0.5"
+                          >
+                            <Plus className="w-3 h-3" /> Q
+                          </button>
+                          {paper.sections.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => deleteSection(sec.id)}
+                              className="p-0.5 rounded bg-rose-100 text-rose-600"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="space-y-2">
+                      {sec.questions.map((q) => {
+                        globalQNum += 1;
+                        const isSelected =
+                          !isDuplicate &&
+                          selectedQ?.secId === sec.id &&
+                          selectedQ?.qId === q.id;
+                        const alignClass =
+                          q.diagramAlign === 'left'
+                            ? 'justify-start'
+                            : q.diagramAlign === 'right'
+                            ? 'justify-end'
+                            : 'justify-center';
+                        const hasSubParts = Boolean(q.subParts && q.subParts.length > 0);
+                        const needsWorksheetLines =
+                          isWorksheet &&
+                          (q.type === 'short' || q.type === 'long' || q.type === 'passage');
+                        const arOptions =
+                          q.options && q.options.length > 0
+                            ? q.options
+                            : isHi
+                            ? ASSERTION_OPTIONS_HI
+                            : ASSERTION_OPTIONS_EN;
+
+                        return (
+                          <div
+                            key={q.id}
+                            onClick={(e) => {
+                              if (isDuplicate) return;
+                              e.stopPropagation();
+                              setSelectedQ(isSelected ? null : { secId: sec.id, qId: q.id });
+                            }}
+                            className={`q-block rounded transition-all ${
+                              !isDuplicate ? 'cursor-pointer' : ''
+                            } ${
+                              isSelected ? 'ring-2 ring-sky-500 bg-sky-50/70 px-1 py-0.5' : ''
+                            }`}
+                          >
+                            <div className="flex items-start gap-1.5">
+                              <span className="font-bold shrink-0">Q{globalQNum}.</span>
+                              <div className="flex-1 min-w-0">
+                                {q.text && (
+                                  <div>
+                                    <MathText text={q.text} />
+                                    {q.type === 'tf' && (
+                                      <span className="font-bold ml-2">[ True / False ]</span>
+                                    )}
+                                  </div>
+                                )}
+
+                                {q.type === 'passage' && q.passageText && (
+                                  <div className="border border-black p-2 my-1.5">
+                                    {q.passageTitle && (
+                                      <div className="font-bold underline mb-0.5">
+                                        {q.passageTitle}
+                                      </div>
+                                    )}
+                                    <div className="text-justify">
+                                      <MathText text={q.passageText} />
+                                    </div>
+                                  </div>
+                                )}
+
+                                {q.type === 'assertion' && (
+                                  <div className="mt-1 space-y-0.5 pl-1">
+                                    <div>
+                                      <span className="font-bold">
+                                        {isHi ? 'अभिकथन (A): ' : 'Assertion (A): '}
+                                      </span>
+                                      <MathText text={q.assertionText || ''} />
+                                    </div>
+                                    <div>
+                                      <span className="font-bold">
+                                        {isHi ? 'कारण (R): ' : 'Reason (R): '}
+                                      </span>
+                                      <MathText text={q.reasonText || ''} />
+                                    </div>
+                                    {q.showAssertionOptions !== false && (
+                                      <div className="grid grid-cols-1 gap-y-0.5 mt-1 pl-1">
+                                        {arOptions.map((opt, oIdx) => (
+                                          <div key={oIdx} className="flex items-start gap-1">
+                                            <span className="font-semibold shrink-0">
+                                              ({String.fromCharCode(97 + oIdx)})
+                                            </span>
+                                            <MathText text={opt} />
+                                          </div>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+
+                                {q.diagram && (
+                                  <div className={`flex ${alignClass} my-1.5`}>
+                                    <img
+                                      src={q.diagram}
+                                      alt="Question Diagram"
+                                      style={{ width: `${q.diagramWidth || 45}%` }}
+                                      className="max-w-full object-contain"
+                                    />
+                                  </div>
+                                )}
+
+                                {q.type === 'mcq' && q.options && q.options.length > 0 && (
+                                  <div className={`grid ${mcqGridClass} gap-x-3 gap-y-0.5 mt-1 pl-1`}>
+                                    {q.options.map((opt, oIdx) => (
+                                      <div key={oIdx} className="flex items-start gap-1">
+                                        <span className="font-semibold shrink-0">
+                                          ({String.fromCharCode(97 + oIdx)})
+                                        </span>
+                                        <MathText text={opt} />
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+
+                                {hasSubParts && (
+                                  <div className="mt-1 pl-3 space-y-1">
+                                    {q.subParts!.map((sp, sIdx) => (
+                                      <div key={sIdx}>
+                                        <div className="flex items-start gap-1">
+                                          <span className="font-semibold shrink-0">
+                                            ({String.fromCharCode(105 + sIdx)})
+                                          </span>
+                                          <MathText text={sp} />
+                                        </div>
+                                        {needsWorksheetLines && renderWritingLines(2)}
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+
+                                {q.type === 'match' && q.matchPairs && q.matchPairs.length > 0 && (
+                                  <table className="w-full mt-1.5 border-collapse border border-black">
+                                    <thead>
+                                      <tr>
+                                        <th className="border border-black px-2 py-0.5 text-left font-bold w-1/2">
+                                          Column A
+                                        </th>
+                                        <th className="border border-black px-2 py-0.5 text-left font-bold w-1/2">
+                                          Column B
+                                        </th>
+                                      </tr>
+                                    </thead>
+                                    <tbody>
+                                      {q.matchPairs.map((pair, pIdx) => (
+                                        <tr key={pIdx}>
+                                          <td className="border border-black px-2 py-0.5">
+                                            <span className="font-semibold mr-1">{pIdx + 1}.</span>
+                                            <MathText text={pair.left} />
+                                          </td>
+                                          <td className="border border-black px-2 py-0.5">
+                                            <span className="font-semibold mr-1">
+                                              ({String.fromCharCode(97 + pIdx)})
+                                            </span>
+                                            <MathText text={pair.right} />
+                                          </td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                )}
+
+                                {q.orText && (
+                                  <div className="mt-1.5">
+                                    <div className="text-center font-bold tracking-widest my-0.5">
+                                      — {isHi ? 'अथवा' : 'OR'} —
+                                    </div>
+                                    <div>
+                                      <MathText text={q.orText} />
+                                    </div>
+                                    {q.orSubParts && q.orSubParts.length > 0 && (
+                                      <div className="mt-0.5 pl-3 space-y-0.5">
+                                        {q.orSubParts.map((sp, sIdx) => (
+                                          <div key={sIdx} className="flex items-start gap-1">
+                                            <span className="font-semibold shrink-0">
+                                              ({String.fromCharCode(105 + sIdx)})
+                                            </span>
+                                            <MathText text={sp} />
+                                          </div>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+
+                                {needsWorksheetLines &&
+                                  !hasSubParts &&
+                                  q.type !== 'passage' &&
+                                  renderWritingLines(q.type === 'long' ? longLines : shortLines)}
+                              </div>
+
+                              {layout.showMarksBadge && (
+                                <span className="font-bold shrink-0 pl-1">[{q.marks}]</span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+
+              {!isDuplicate && (
+                <div className="no-print pt-2 flex justify-center">
+                  <button
+                    type="button"
+                    onClick={addSection}
+                    className="px-3 py-1 rounded-full border border-dashed border-sky-400 text-sky-700 text-[9.5pt] font-bold flex items-center gap-1"
+                  >
+                    <FilePlus2 className="w-3.5 h-3.5" /> Add Section
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Monochrome Exam Footer */}
+          {showFooter && !layout.showAnswerKey && (
+            <div
+              className="mt-3 pt-1.5 border-t border-black flex items-center justify-between font-bold"
+              style={{ fontSize: `${Math.max(8, layout.fontSize - 1.5)}pt` }}
+            >
+              <span className="opacity-75">
+                {meta.setCode ? `Set ${meta.setCode}` : ''}
+              </span>
+              <span className="tracking-wider">
+                {isHi ? '*** शुभकामनाएँ ***' : '*** All The Best ***'}
+              </span>
+              <span>{overflowsPage1 ? 'P.T.O.' : ''}</span>
+            </div>
+          )}
+        </div>
       </div>
     );
   };
@@ -706,31 +971,52 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         className="no-print liquid-surface rounded-[26px] p-2.5 space-y-2"
       >
         <div className="flex items-center justify-between gap-1.5 flex-wrap">
-          <button
-            type="button"
-            onClick={() => marksDiff !== 0 && updateMetaField('maxMarks', actualMarks)}
-            className={`btn-bouncy px-2.5 py-1.5 rounded-full text-[11px] font-extrabold flex items-center gap-1 border ${
-              marksDiff === 0
-                ? 'bg-emerald-500/12 text-emerald-700 border-emerald-200'
-                : 'bg-amber-500/15 text-amber-800 border-amber-300'
-            }`}
-          >
-            {marksDiff === 0 ? (
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
-            ) : (
-              <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
-            )}
-            {actualMarks}/{meta.maxMarks}m
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => marksDiff !== 0 && updateMetaField('maxMarks', actualMarks)}
+              className={`btn-bouncy px-2.5 py-1.5 rounded-full text-[11px] font-extrabold flex items-center gap-1 border ${
+                marksDiff === 0
+                  ? 'bg-emerald-500/12 text-emerald-700 border-emerald-200'
+                  : 'bg-amber-500/15 text-amber-800 border-amber-300'
+              }`}
+            >
+              {marksDiff === 0 ? (
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+              ) : (
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
+              )}
+              {actualMarks}/{meta.maxMarks}m
+            </button>
+
+            <button
+              type="button"
+              disabled={!canUndo}
+              onClick={onUndo}
+              title="Undo"
+              className="btn-bouncy p-1.5 rounded-full bg-white/90 border border-slate-200 text-slate-700 disabled:opacity-30"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              disabled={!canRedo}
+              onClick={onRedo}
+              title="Redo"
+              className="btn-bouncy p-1.5 rounded-full bg-white/90 border border-slate-200 text-slate-700 disabled:opacity-30"
+            >
+              <Redo2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
 
           <div className="flex items-center gap-1.5">
-            {overflowsPage1 && (
+            {sheetHeight > A4_HEIGHT_PX + 10 && !layout.twoUp && (
               <button
                 type="button"
                 onClick={handleAutoFit}
                 className="btn-bouncy px-2.5 py-1.5 rounded-full bg-rose-500 text-white text-[11px] font-extrabold flex items-center gap-1 shadow-sm"
               >
-                <Maximize2 className="w-3 h-3" /> Fit 1 Page
+                <Maximize2 className="w-3 h-3" /> Fit 1P
               </button>
             )}
 
@@ -774,7 +1060,6 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               Layout
             </button>
 
-            {/* Dedicated Direct .PDF File Export Button */}
             <button
               type="button"
               disabled={isExporting}
@@ -793,7 +1078,10 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
 
         {/* Zoom & Hint Strip */}
         <div className="flex items-center justify-between px-1 text-[10px] text-slate-500">
-          <span>Tap any question on paper to edit or add B&amp;W diagram</span>
+          <span>
+            {meta.setCode ? `Active: SET - ${meta.setCode} • ` : ''}
+            Tap any question to edit or add B&amp;W diagram
+          </span>
           <div className="flex items-center gap-1">
             <button
               type="button"
@@ -894,14 +1182,14 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
             transformOrigin: 'top center',
           }}
         >
-          {overflowsPage1 && (
+          {sheetHeight > A4_HEIGHT_PX + 10 && !layout.twoUp && (
             <div
               className="no-print absolute left-0 right-0 z-20 pointer-events-none flex items-center"
               style={{ top: `${A4_HEIGHT_PX}px` }}
             >
               <div className="flex-1 border-t-2 border-dashed border-rose-500" />
               <span className="px-2 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-extrabold">
-                PAGE 1 ENDS HERE (297mm) — Tap &quot;Fit 1 Page&quot;
+                PAGE 1 ENDS HERE (297mm) — Tap &quot;Fit 1P&quot;
               </span>
               <div className="flex-1 border-t-2 border-dashed border-rose-500" />
             </div>
@@ -936,7 +1224,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         </div>
       </div>
 
-      {/* ===== iOS Bottom Sheet: Layout & Worksheet Controls ===== */}
+      {/* ===== iOS Bottom Sheet: Layout, Sets, Watermark & Worksheet Controls ===== */}
       {showLayoutSheet && (
         <div
           onClick={() => setShowLayoutSheet(false)}
@@ -944,14 +1232,16 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="glass-sheet w-full max-w-lg rounded-[30px] p-4 space-y-4 max-h-[85vh] overflow-y-auto animate-sheet-up"
+            className="glass-sheet w-full max-w-lg rounded-[30px] p-4 space-y-4 max-h-[86vh] overflow-y-auto animate-sheet-up"
           >
             <div className="w-10 h-1.5 rounded-full bg-slate-300/80 mx-auto" />
 
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-extrabold text-slate-900">A4 Print &amp; Layout</h3>
-                <p className="text-[11px] text-slate-500">Zero-whitespace tuning &amp; Primary Worksheet Mode</p>
+                <p className="text-[11px] text-slate-500">
+                  Set Shuffler, Watermark, Footer &amp; Worksheet Controls
+                </p>
               </div>
               <button
                 type="button"
@@ -960,6 +1250,51 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               >
                 <X className="w-4 h-4" />
               </button>
+            </div>
+
+            {/* Anti-Cheating Set A/B/C Shuffler */}
+            <div className="p-3 rounded-2xl bg-sky-50/70 border border-sky-200/80 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-xl bg-sky-500 text-white flex items-center justify-center">
+                    <Shuffle className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-extrabold text-slate-900">
+                      Anti-Cheating Set Generator
+                    </div>
+                    <div className="text-[10px] text-slate-600">
+                      Tap a Set to shuffle questions &amp; sync Answer Key
+                    </div>
+                  </div>
+                </div>
+                <label className="flex items-center gap-1 text-[10px] font-bold text-slate-600 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={shuffleMcqOpts}
+                    onChange={(e) => setShuffleMcqOpts(e.target.checked)}
+                    className="accent-sky-500"
+                  />
+                  MCQ Opts
+                </label>
+              </div>
+
+              <div className="grid grid-cols-5 gap-1.5">
+                {(['', 'A', 'B', 'C', 'D'] as SetCode[]).map((code) => (
+                  <button
+                    key={code || 'none'}
+                    type="button"
+                    onClick={() => handleShuffleSet(code)}
+                    className={`btn-bouncy py-2 rounded-xl text-xs font-extrabold border ${
+                      (meta.setCode || '') === code
+                        ? 'bg-sky-500 text-white border-sky-500 shadow-sm'
+                        : 'bg-white text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    {code ? `Set ${code}` : 'None'}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* Worksheet Mode Card */}
@@ -1144,31 +1479,33 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               </div>
             </div>
 
-            {/* MCQ Packing + Toggles */}
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="flex items-center gap-1">
-                <span className="text-[11px] font-bold text-slate-500 mr-1">MCQ Grid:</span>
-                {([1, 2, 4] as const).map((cols) => (
-                  <button
-                    key={cols}
-                    type="button"
-                    onClick={() => updateLayout({ mcqColumns: cols })}
-                    className={`btn-bouncy px-2.5 py-1.5 rounded-xl text-[11px] font-bold border ${
-                      layout.mcqColumns === cols
-                        ? 'bg-emerald-500 text-white border-emerald-500'
-                        : 'bg-white text-slate-600 border-slate-200'
-                    }`}
-                  >
-                    {cols} Col
-                  </button>
-                ))}
+            {/* MCQ Packing + Polish Toggles */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold text-slate-500">MCQ Grid</span>
+                <div className="flex items-center gap-1">
+                  {([1, 2, 4] as const).map((cols) => (
+                    <button
+                      key={cols}
+                      type="button"
+                      onClick={() => updateLayout({ mcqColumns: cols })}
+                      className={`btn-bouncy px-2.5 py-1.5 rounded-xl text-[11px] font-bold border ${
+                        layout.mcqColumns === cols
+                          ? 'bg-emerald-500 text-white border-emerald-500'
+                          : 'bg-white text-slate-600 border-slate-200'
+                      }`}
+                    >
+                      {cols} Col
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="grid grid-cols-4 gap-1.5">
                 <button
                   type="button"
                   onClick={() => updateLayout({ showBorder: !layout.showBorder })}
-                  className={`btn-bouncy px-3 py-1.5 rounded-xl text-[11px] font-bold border ${
+                  className={`btn-bouncy py-2 rounded-xl text-[11px] font-bold border ${
                     layout.showBorder
                       ? 'bg-slate-900 text-white border-slate-900'
                       : 'bg-white text-slate-600 border-slate-200'
@@ -1179,13 +1516,35 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                 <button
                   type="button"
                   onClick={() => updateLayout({ compactHeader: !layout.compactHeader })}
-                  className={`btn-bouncy px-3 py-1.5 rounded-xl text-[11px] font-bold border ${
+                  className={`btn-bouncy py-2 rounded-xl text-[11px] font-bold border ${
                     layout.compactHeader
                       ? 'bg-slate-900 text-white border-slate-900'
                       : 'bg-white text-slate-600 border-slate-200'
                   }`}
                 >
                   Compact
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateLayout({ showWatermark: !showWatermark })}
+                  className={`btn-bouncy py-2 rounded-xl text-[11px] font-bold border ${
+                    showWatermark
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-white text-slate-600 border-slate-200'
+                  }`}
+                >
+                  Watermark
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateLayout({ showFooter: !showFooter })}
+                  className={`btn-bouncy py-2 rounded-xl text-[11px] font-bold border ${
+                    showFooter
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-white text-slate-600 border-slate-200'
+                  }`}
+                >
+                  Footer
                 </button>
               </div>
             </div>

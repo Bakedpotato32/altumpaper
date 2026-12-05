@@ -19,12 +19,24 @@ import { DEFAULT_BLUEPRINT, createDemoPaper } from './lib/presets';
 import { buildAIPrompt } from './lib/promptGenerator';
 import {
   deletePaperFromVault,
+  deleteQuestionFromBank,
+  exportBackupToDownloads,
+  loadQuestionBank,
   loadSchools,
   loadVault,
+  restoreBackupFromJSON,
   savePaperToVault,
+  saveQuestionToBank,
   saveSchools,
 } from './lib/storage';
-import { ExamPaper, PromptConfig, QuestionItem, SchoolPreset } from './lib/types';
+import {
+  BankQuestion,
+  ExamPaper,
+  PromptConfig,
+  QuestionItem,
+  QuestionSection,
+  SchoolPreset,
+} from './lib/types';
 
 type Tab = 'setup' | 'studio' | 'vault';
 
@@ -33,11 +45,15 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<Tab>('setup');
   const [schools, setSchools] = useState<SchoolPreset[]>(() => loadSchools());
   const [vault, setVault] = useState<ExamPaper[]>(() => loadVault());
+  const [questionBank, setQuestionBank] = useState<BankQuestion[]>(() => loadQuestionBank());
 
   const [paper, setPaper] = useState<ExamPaper>(() => {
     const saved = loadVault();
     return saved.length > 0 ? saved[0] : createDemoPaper();
   });
+
+  const [past, setPast] = useState<ExamPaper[]>([]);
+  const [future, setFuture] = useState<ExamPaper[]>([]);
 
   const [promptConfig, setPromptConfig] = useState<PromptConfig>({
     mode: 'handwritten',
@@ -74,13 +90,45 @@ export default function App() {
 
   const showToast = (msg: string) => setToast(msg);
 
+  const updatePaper = (next: ExamPaper | ((prev: ExamPaper) => ExamPaper)) => {
+    setPaper((prev) => {
+      const resolved = typeof next === 'function' ? next(prev) : next;
+      setPast((h) => [...h.slice(-24), prev]);
+      setFuture([]);
+      return resolved;
+    });
+  };
+
+  const loadPaperClean = (next: ExamPaper) => {
+    setPast([]);
+    setFuture([]);
+    setPaper(next);
+  };
+
+  const handleUndo = () => {
+    if (past.length === 0) return;
+    const previous = past[past.length - 1];
+    setPast((h) => h.slice(0, -1));
+    setFuture((f) => [paper, ...f.slice(0, 24)]);
+    setPaper(previous);
+    showToast('Undone');
+  };
+
+  const handleRedo = () => {
+    if (future.length === 0) return;
+    const next = future[0];
+    setFuture((f) => f.slice(1));
+    setPast((h) => [...h.slice(-24), paper]);
+    setPaper(next);
+    showToast('Redone');
+  };
+
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), 2600);
     return () => clearTimeout(t);
   }, [toast]);
 
-  // Auto-save active paper to Offline Vault
   useEffect(() => {
     const timer = setTimeout(() => {
       const updated = savePaperToVault(paper);
@@ -89,7 +137,6 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [paper]);
 
-  // Native Android Hardware / Gesture Back Button Handler
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
     const listenerPromise = CapApp.addListener('backButton', () => {
@@ -139,7 +186,7 @@ export default function App() {
 
   const handleSaveQuestion = (updatedQ: QuestionItem) => {
     if (!editingTarget) return;
-    setPaper((prev) => ({
+    updatePaper((prev) => ({
       ...prev,
       sections: prev.sections.map((sec) =>
         sec.id === editingTarget.sectionId
@@ -166,7 +213,7 @@ export default function App() {
       diagramAlign: data.diagramAlign,
     };
 
-    setPaper((prev) => ({
+    updatePaper((prev) => ({
       ...prev,
       sections: prev.sections.map((sec) =>
         sec.id === diagramTarget.sectionId
@@ -184,10 +231,83 @@ export default function App() {
     showToast(data.diagram ? 'B&W Diagram attached!' : 'Diagram removed');
   };
 
+  const handleMergeImport = (newSections: QuestionSection[], addedCount: number) => {
+    updatePaper((prev) => ({
+      ...prev,
+      sections: [...prev.sections, ...newSections],
+    }));
+    setActiveTab('studio');
+    showToast(`Merged ${addedCount} question(s) into active paper!`);
+  };
+
+  const handleSaveToBank = (q: QuestionItem) => {
+    const next = saveQuestionToBank(q, paper.meta.className, paper.meta.subject);
+    setQuestionBank(next);
+    showToast(`Saved to Question Bank (${paper.meta.subject})`);
+  };
+
+  const handleInsertBankQuestion = (entry: BankQuestion) => {
+    const clonedQ: QuestionItem = {
+      ...JSON.parse(JSON.stringify(entry.question)),
+      id: 'q-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+    };
+    updatePaper((prev) => {
+      if (prev.sections.length === 0) {
+        return {
+          ...prev,
+          sections: [
+            {
+              id: 'sec-' + Date.now(),
+              title: 'Section A',
+              questions: [clonedQ],
+            },
+          ],
+        };
+      }
+      const lastIdx = prev.sections.length - 1;
+      return {
+        ...prev,
+        sections: prev.sections.map((s, idx) =>
+          idx === lastIdx ? { ...s, questions: [...s.questions, clonedQ] } : s
+        ),
+      };
+    });
+    setActiveTab('studio');
+    showToast('Inserted question into active paper!');
+  };
+
+  const handleDeleteBankQuestion = (bankId: string) => {
+    setQuestionBank(deleteQuestionFromBank(bankId));
+    showToast('Removed from Question Bank');
+  };
+
+  const handleBackupVault = async () => {
+    try {
+      const res = await exportBackupToDownloads(schools, vault, questionBank);
+      showToast(`Backup saved: ${res.savedPath}`);
+    } catch (err: any) {
+      showToast(`Backup failed: ${err?.message || 'Try again'}`);
+    }
+  };
+
+  const handleRestoreVault = (rawJson: string) => {
+    const res = restoreBackupFromJSON(rawJson);
+    if (res.error) {
+      showToast(res.error);
+      return;
+    }
+    if (res.schools) setSchools(res.schools);
+    if (res.vault) setVault(res.vault);
+    if (res.questionBank) setQuestionBank(res.questionBank);
+    showToast(
+      `Restored ${res.vault?.length || 0} paper(s) & ${res.questionBank?.length || 0} banked Q(s)!`
+    );
+  };
+
   const handleCreateNewPaper = () => {
     const fresh = createDemoPaper();
-    fresh.meta = { ...paper.meta };
-    setPaper(fresh);
+    fresh.meta = { ...paper.meta, setCode: '' };
+    loadPaperClean(fresh);
     setActiveTab('setup');
     showToast('Started a fresh exam paper');
   };
@@ -198,7 +318,7 @@ export default function App() {
       id: 'paper-' + Date.now(),
       updatedAt: Date.now(),
     };
-    setPaper(clone);
+    loadPaperClean(clone);
     setActiveTab('studio');
     showToast('Duplicated paper');
   };
@@ -243,14 +363,13 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Content — NO z-index wrapper so child bottom sheets cleanly overlay header & dock */}
       <main className="max-w-2xl mx-auto px-3 pt-1">
         {activeTab === 'setup' && (
           <SetupScreen
             schools={schools}
             onUpdateSchools={handleUpdateSchools}
             meta={paper.meta}
-            onChangeMeta={(meta) => setPaper({ ...paper, meta })}
+            onChangeMeta={(meta) => updatePaper({ ...paper, meta })}
             promptConfig={promptConfig}
             onChangePromptConfig={setPromptConfig}
             onOpenPrompt={() => setShowPromptModal(true)}
@@ -262,7 +381,7 @@ export default function App() {
         {activeTab === 'studio' && (
           <PreviewStudio
             paper={paper}
-            onChangePaper={setPaper}
+            onChangePaper={updatePaper}
             onEditQuestion={(sectionId, question) =>
               setEditingTarget({ sectionId, question })
             }
@@ -270,6 +389,11 @@ export default function App() {
               setDiagramTarget({ sectionId, question, returnToEditor: false })
             }
             onSheetToggle={setStudioSheetOpen}
+            canUndo={past.length > 0}
+            canRedo={future.length > 0}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+            onSaveToBank={handleSaveToBank}
             onToast={showToast}
           />
         )}
@@ -277,20 +401,25 @@ export default function App() {
         {activeTab === 'vault' && (
           <VaultScreen
             papers={vault}
+            questionBank={questionBank}
             currentPaperId={paper.id}
             onOpenPaper={(p) => {
-              setPaper(p);
+              loadPaperClean(p);
               setActiveTab('studio');
               showToast(`Opened ${p.meta.subject} (${p.meta.className})`);
             }}
             onDuplicatePaper={handleDuplicatePaper}
             onDeletePaper={handleDeleteVaultPaper}
             onCreateNew={handleCreateNewPaper}
+            onInsertBankQuestion={handleInsertBankQuestion}
+            onDeleteBankQuestion={handleDeleteBankQuestion}
+            onBackupVault={handleBackupVault}
+            onRestoreVault={handleRestoreVault}
           />
         )}
       </main>
 
-      {/* Floating Bottom iOS Liquid Glass Dock (Auto-hides cleanly when any sheet is open) */}
+      {/* Floating Bottom iOS Liquid Glass Dock */}
       <nav
         className={`no-print fixed bottom-3 left-0 right-0 z-20 px-4 pointer-events-none transition-all duration-300 ${
           anyModalOpen ? 'translate-y-24 opacity-0' : 'translate-y-0 opacity-100'
@@ -340,11 +469,12 @@ export default function App() {
         meta={paper.meta}
         layout={paper.layout}
         onImportSuccess={(newPaper) => {
-          setPaper(newPaper);
+          loadPaperClean(newPaper);
           setActiveTab('studio');
         }}
+        onMergeSuccess={handleMergeImport}
         onLoadDemo={() => {
-          setPaper(createDemoPaper());
+          loadPaperClean(createDemoPaper());
           setActiveTab('studio');
           showToast('Loaded Demo Paper');
         }}

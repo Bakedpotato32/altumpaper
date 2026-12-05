@@ -37,6 +37,20 @@ export const INSTRUCTION_PRESETS = {
   ],
 };
 
+export const ASSERTION_OPTIONS_EN = [
+  'Both A and R are true, and R is the correct explanation of A.',
+  'Both A and R are true, but R is not the correct explanation of A.',
+  'A is true, but R is false.',
+  'A is false, but R is true.',
+];
+
+export const ASSERTION_OPTIONS_HI = [
+  'कथन (A) और कारण (R) दोनों सत्य हैं, और (R), (A) की सही व्याख्या है।',
+  'कथन (A) और कारण (R) दोनों सत्य हैं, लेकिन (R), (A) की सही व्याख्या नहीं है।',
+  'कथन (A) सत्य है, लेकिन कारण (R) असत्य है।',
+  'कथन (A) असत्य है, लेकिन कारण (R) सत्य है।',
+];
+
 export const DEFAULT_LAYOUT: LayoutSettings = {
   fontSize: 10.5,
   lineHeight: 1.32,
@@ -99,11 +113,13 @@ export function createDemoPaper(): ExamPaper {
           },
           {
             id: 'q-2',
-            type: 'mcq',
-            text: 'Solve for $x$: $2x + 5 = 15$',
+            type: 'assertion',
+            text: 'Choose the correct option for the following statements:',
+            assertionText: 'Plants are green in colour.',
+            reasonText: 'Plants contain a green pigment called chlorophyll.',
+            showAssertionOptions: true,
             marks: 1,
-            options: ['$x = 4$', '$x = 5$', '$x = 6$', '$x = 10$'],
-            answer: '(b) $x = 5$',
+            answer: '(a) Both A and R are true, and R is the correct explanation of A.',
           },
           {
             id: 'q-3',
@@ -163,6 +179,8 @@ export function createDemoPaper(): ExamPaper {
             type: 'long',
             text: 'Explain the process of photosynthesis with a balanced word equation and neat diagram.',
             marks: 6,
+            orText: 'Explain the human digestive system and state the function of villi in the small intestine.',
+            orAnswer: 'Digestion breaks down complex food; villi increase surface area for absorption in the small intestine.',
             subParts: [
               'Write the role of stomata in leaves.',
               'Name the green pigment present in leaves.',

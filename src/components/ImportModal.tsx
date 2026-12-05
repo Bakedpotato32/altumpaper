@@ -1,8 +1,16 @@
 import React, { useState } from 'react';
-import { AlertCircle, ClipboardPaste, FileJson, Sparkles, Wand2, X } from 'lucide-react';
+import {
+  AlertCircle,
+  ClipboardPaste,
+  FileJson,
+  Layers,
+  Sparkles,
+  Wand2,
+  X,
+} from 'lucide-react';
 import { parseAIResponseToPaper } from '../lib/jsonParser';
 import { readFromClipboard } from '../lib/storage';
-import { ExamPaper, LayoutSettings, PaperMeta } from '../lib/types';
+import { ExamPaper, LayoutSettings, PaperMeta, QuestionSection } from '../lib/types';
 
 interface ImportModalProps {
   isOpen: boolean;
@@ -10,6 +18,7 @@ interface ImportModalProps {
   meta: PaperMeta;
   layout: LayoutSettings;
   onImportSuccess: (paper: ExamPaper) => void;
+  onMergeSuccess: (sections: QuestionSection[], addedCount: number) => void;
   onLoadDemo: () => void;
   onToast: (msg: string) => void;
 }
@@ -20,10 +29,12 @@ export const ImportModal: React.FC<ImportModalProps> = ({
   meta,
   layout,
   onImportSuccess,
+  onMergeSuccess,
   onLoadDemo,
   onToast,
 }) => {
   const [rawText, setRawText] = useState('');
+  const [importMode, setImportMode] = useState<'replace' | 'merge'>('replace');
   const [error, setError] = useState<string | null>(null);
 
   if (!isOpen) return null;
@@ -46,10 +57,16 @@ export const ImportModal: React.FC<ImportModalProps> = ({
       setError(result.error || 'Invalid JSON format.');
       return;
     }
-    onImportSuccess(result.paper);
-    onToast(
-      `Imported ${result.stats?.questions} questions (${result.stats?.totalMarks} marks)!`
-    );
+
+    if (importMode === 'merge') {
+      onMergeSuccess(result.paper.sections, result.stats?.questions || 0);
+    } else {
+      onImportSuccess(result.paper);
+      onToast(
+        `Imported ${result.stats?.questions} questions (${result.stats?.totalMarks} marks)!`
+      );
+    }
+
     setRawText('');
     onClose();
   };
@@ -84,6 +101,33 @@ export const ImportModal: React.FC<ImportModalProps> = ({
           </button>
         </div>
 
+        {/* Replace vs Merge Switcher */}
+        <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-slate-100/80">
+          <button
+            type="button"
+            onClick={() => setImportMode('replace')}
+            className={`btn-bouncy py-2 rounded-xl text-xs font-extrabold transition-all ${
+              importMode === 'replace'
+                ? 'bg-white text-slate-900 shadow-sm'
+                : 'text-slate-500'
+            }`}
+          >
+            Replace Paper
+          </button>
+          <button
+            type="button"
+            onClick={() => setImportMode('merge')}
+            className={`btn-bouncy py-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1 transition-all ${
+              importMode === 'merge'
+                ? 'bg-gradient-to-r from-emerald-500 to-sky-500 text-white shadow-sm'
+                : 'text-slate-500'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5" />
+            Merge / Append
+          </button>
+        </div>
+
         <div className="flex gap-2">
           <button
             type="button"
@@ -112,8 +156,12 @@ export const ImportModal: React.FC<ImportModalProps> = ({
             setRawText(e.target.value);
             if (error) setError(null);
           }}
-          placeholder='Paste the entire reply from Gemini, ChatGPT, or Claude here...'
-          className="glass-input w-full flex-1 min-h-[200px] rounded-2xl p-3 text-xs font-mono text-slate-700 resize-none"
+          placeholder={
+            importMode === 'merge'
+              ? 'Paste Page 2 or extra questions JSON here — it will append cleanly to your active paper...'
+              : 'Paste the entire reply from Gemini, ChatGPT, or Claude here...'
+          }
+          className="glass-input w-full flex-1 min-h-[190px] rounded-2xl p-3 text-xs font-mono text-slate-700 resize-none"
         />
 
         {error && (
@@ -129,7 +177,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
           className="btn-bouncy w-full py-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 via-sky-500 to-blue-500 text-white font-extrabold text-sm shadow-lg shadow-sky-200 flex items-center justify-center gap-2"
         >
           <Wand2 className="w-4 h-4" />
-          Build Monochrome A4 Paper
+          {importMode === 'merge' ? 'Append to Current Paper' : 'Build Monochrome A4 Paper'}
         </button>
       </div>
     </div>

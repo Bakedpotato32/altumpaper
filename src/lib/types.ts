@@ -1,7 +1,16 @@
 export type Language = 'en' | 'hi' | 'bilingual';
 export type InputMode = 'handwritten' | 'textbook';
-export type QuestionType = 'mcq' | 'short' | 'long' | 'fill' | 'tf' | 'match';
+export type QuestionType =
+  | 'mcq'
+  | 'short'
+  | 'long'
+  | 'fill'
+  | 'tf'
+  | 'match'
+  | 'passage'
+  | 'assertion';
 export type HeaderStyle = 'classic' | 'cbse' | 'compact';
+export type SetCode = '' | 'A' | 'B' | 'C' | 'D';
 
 export interface SchoolPreset {
   id: string;
@@ -34,6 +43,7 @@ export interface PaperMeta {
   language: Language;
   instructions: string[];
   logoBase64?: string;
+  setCode?: SetCode;
 }
 
 export interface MatchPair {
@@ -53,12 +63,30 @@ export interface QuestionItem {
   diagram?: string;
   diagramWidth?: number;
   diagramAlign?: 'left' | 'center' | 'right';
+  orText?: string;
+  orSubParts?: string[];
+  orAnswer?: string;
+  passageTitle?: string;
+  passageText?: string;
+  assertionText?: string;
+  reasonText?: string;
+  showAssertionOptions?: boolean;
+}
+
+export interface BankQuestion {
+  bankId: string;
+  className: string;
+  subject: string;
+  savedAt: number;
+  question: QuestionItem;
 }
 
 export interface QuestionSection {
   id: string;
   title: string;
   instruction?: string;
+  attemptAny?: number;
+  pageBreakBefore?: boolean;
   questions: QuestionItem[];
 }
 
@@ -74,6 +102,8 @@ export interface LayoutSettings {
   worksheetMode?: boolean;
   worksheetShortLines?: number;
   worksheetLongLines?: number;
+  showWatermark?: boolean;
+  showFooter?: boolean;
   showBorder: boolean;
   showMarksBadge: boolean;
   compactHeader: boolean;
