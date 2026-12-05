@@ -25,6 +25,7 @@ import {
   ShieldCheck,
   Shuffle,
   SlidersHorizontal,
+  SplitSquareVertical,
   Tag,
   Trash2,
   Type,
@@ -92,8 +93,11 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
     secTitle: string;
     rawWords: string;
   } | null>(null);
+
   const [selectedQ, setSelectedQ] = useState<{ secId: string; qId: string } | null>(null);
+  const [selectedSecId, setSelectedSecId] = useState<string | null>(null);
   const [inlineEditQId, setInlineEditQId] = useState<string | null>(null);
+
   const [shuffleMcqOpts, setShuffleMcqOpts] = useState(true);
   const [isExporting, setIsExporting] = useState(false);
   const [fitScale, setFitScale] = useState(0.45);
@@ -120,11 +124,25 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   const overflowsPage1 = !layout.twoUp && (sheetHeight > A4_HEIGHT_PX + 10 || hasManualBreak);
   const preflightIssues = runPreflightCheck(paper);
 
+  // Hide main bottom navigation whenever any sheet OR question/section action dock is open
   useEffect(() => {
     onSheetToggle?.(
-      showLayoutSheet || Boolean(wordBankEditor) || showPreflight || showReorder
+      showLayoutSheet ||
+        Boolean(wordBankEditor) ||
+        showPreflight ||
+        showReorder ||
+        Boolean(selectedQ) ||
+        Boolean(selectedSecId)
     );
-  }, [showLayoutSheet, wordBankEditor, showPreflight, showReorder, onSheetToggle]);
+  }, [
+    showLayoutSheet,
+    wordBankEditor,
+    showPreflight,
+    showReorder,
+    selectedQ,
+    selectedSecId,
+    onSheetToggle,
+  ]);
 
   useEffect(() => {
     const updateScale = () => {
@@ -147,6 +165,12 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
     obs.observe(sheetRef.current);
     return () => obs.disconnect();
   }, [paper]);
+
+  const clearSelection = () => {
+    setSelectedQ(null);
+    setSelectedSecId(null);
+    setInlineEditQId(null);
+  };
 
   const updateLayout = (patch: Partial<LayoutSettings>) => {
     onChangePaper({ ...paper, layout: { ...paper.layout, ...patch } });
@@ -189,6 +213,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   };
 
   const openWordBankSheet = (sec: QuestionSection) => {
+    setSelectedSecId(null);
     setWordBankEditor({
       secId: sec.id,
       secTitle: sec.title,
@@ -283,8 +308,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
       )
       .filter((sec) => sec.questions.length > 0 || paper.sections.length === 1);
     onChangePaper({ ...paper, sections });
-    setSelectedQ(null);
-    setInlineEditQId(null);
+    clearSelection();
     onToast('Question deleted (tap Undo to restore)');
   };
 
@@ -300,6 +324,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
       sec.id === secId ? { ...sec, questions: [...sec.questions, newQ] } : sec
     );
     onChangePaper({ ...paper, sections });
+    clearSelection();
     onEditQuestion(secId, newQ);
   };
 
@@ -328,6 +353,8 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
       ...paper,
       sections: paper.sections.filter((s) => s.id !== secId),
     });
+    clearSelection();
+    onToast('Section removed (tap Undo to restore)');
   };
 
   const handleAutoFit = () => {
@@ -360,8 +387,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
 
   const handleExportPDF = async () => {
     if (!sheetRef.current || isExporting) return;
-    setSelectedQ(null);
-    setInlineEditQId(null);
+    clearSelection();
     setIsExporting(true);
     onToast('Generating A4 PDF file...');
 
@@ -376,8 +402,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   };
 
   const handleDirectPrint = async () => {
-    setSelectedQ(null);
-    setInlineEditQId(null);
+    clearSelection();
     setShowLayoutSheet(false);
     try {
       await triggerPrintPDF(getFileBaseName(), false);
@@ -398,13 +423,27 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
       ? "'Noto Sans Devanagari', Georgia, 'Times New Roman', serif"
       : "'Noto Sans Devanagari', 'Inter', Arial, sans-serif";
 
+  // Resolve selected Question (with its global Q#)
   const activeSelection = selectedQ
     ? (() => {
-        const sec = paper.sections.find((s) => s.id === selectedQ.secId);
-        if (!sec) return null;
-        const idx = sec.questions.findIndex((q) => q.id === selectedQ.qId);
-        if (idx === -1) return null;
-        return { sec, q: sec.questions[idx], idx };
+        let gNum = 0;
+        for (const sec of paper.sections) {
+          for (let idx = 0; idx < sec.questions.length; idx++) {
+            gNum += 1;
+            if (sec.id === selectedQ.secId && sec.questions[idx].id === selectedQ.qId) {
+              return { sec, q: sec.questions[idx], idx, globalNum: gNum };
+            }
+          }
+        }
+        return null;
+      })()
+    : null;
+
+  // Resolve selected Section
+  const activeSection = selectedSecId
+    ? (() => {
+        const idx = paper.sections.findIndex((s) => s.id === selectedSecId);
+        return idx >= 0 ? { sec: paper.sections[idx], idx } : null;
       })()
     : null;
 
@@ -782,6 +821,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                   sec.attemptAny! < sec.questions.length;
                 const secMarks = calculateSectionMarks(sec);
                 const hasWordBank = Boolean(sec.wordBank && sec.wordBank.length > 0);
+                const isSecSelected = !isDuplicate && selectedSecId === sec.id;
 
                 return (
                   <div
@@ -799,110 +839,67 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                       </div>
                     )}
 
-                    <div className="flex items-center justify-between border-b border-black pb-0.5 mb-1.5 gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
+                    {/* Clean Section Header — Tap to open full-width Section Action Dock */}
+                    <div
+                      onClick={(e) => {
+                        if (isDuplicate) return;
+                        e.stopPropagation();
+                        setSelectedQ(null);
+                        setInlineEditQId(null);
+                        setSelectedSecId(isSecSelected ? null : sec.id);
+                      }}
+                      className={`border-b border-black pb-0.5 mb-1.5 rounded-t transition-colors ${
+                        !isDuplicate ? 'cursor-pointer' : ''
+                      } ${isSecSelected ? 'bg-sky-50 ring-2 ring-sky-500 px-1.5 py-0.5' : ''}`}
+                    >
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span
+                          contentEditable={!isDuplicate}
+                          suppressContentEditableWarning
+                          onClick={(e) => e.stopPropagation()}
+                          onBlur={(e) =>
+                            updateSectionTitle(sec.id, e.currentTarget.textContent || '')
+                          }
+                          className="exam-editable font-bold uppercase"
+                        >
+                          {sec.title}
+                        </span>
+                        {hasAttemptAny && (
                           <span
-                            contentEditable={!isDuplicate}
-                            suppressContentEditableWarning
-                            onBlur={(e) =>
-                              updateSectionTitle(sec.id, e.currentTarget.textContent || '')
-                            }
-                            className="exam-editable font-bold uppercase"
-                          >
-                            {sec.title}
-                          </span>
-                          {hasAttemptAny && (
-                            <span
-                              className="font-bold italic"
-                              style={{ fontSize: `${Math.max(8, layout.fontSize - 1)}pt` }}
-                            >
-                              (
-                              {isHi
-                                ? `किन्हीं ${sec.attemptAny} प्रश्नों के उत्तर दीजिए`
-                                : `Attempt any ${sec.attemptAny}`}
-                              {layout.showMarksBadge ? ` — ${secMarks} Marks` : ''})
-                            </span>
-                          )}
-                        </div>
-                        {sec.instruction && (
-                          <div
-                            contentEditable={!isDuplicate}
-                            suppressContentEditableWarning
-                            onBlur={(e) =>
-                              updateSectionInstruction(sec.id, e.currentTarget.textContent || '')
-                            }
-                            className="exam-editable italic"
+                            className="font-bold italic"
                             style={{ fontSize: `${Math.max(8, layout.fontSize - 1)}pt` }}
                           >
-                            {sec.instruction}
-                          </div>
+                            (
+                            {isHi
+                              ? `किन्हीं ${sec.attemptAny} प्रश्नों के उत्तर दीजिए`
+                              : `Attempt any ${sec.attemptAny}`}
+                            {layout.showMarksBadge ? ` — ${secMarks} Marks` : ''})
+                          </span>
                         )}
                       </div>
-
-                      {!isDuplicate && (
-                        <div className="no-print flex items-center gap-1 opacity-75 hover:opacity-100 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => openWordBankSheet(sec)}
-                            className={`px-1.5 py-0.5 rounded text-[8pt] font-bold ${
-                              hasWordBank
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-slate-100 text-slate-600'
-                            }`}
-                            title="Add or edit Section Word Bank / Help Box"
-                          >
-                            {hasWordBank ? 'Box ✓' : '+Box'}
-                          </button>
-                          {secIdx > 0 && !layout.twoUp && (
-                            <button
-                              type="button"
-                              onClick={() => toggleSectionBreak(sec)}
-                              className={`px-1.5 py-0.5 rounded text-[8pt] font-bold ${
-                                sec.pageBreakBefore
-                                  ? 'bg-sky-500 text-white'
-                                  : 'bg-slate-100 text-slate-600'
-                              }`}
-                              title="Force new PDF page before this section"
-                            >
-                              Break
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => cycleAttemptAny(sec)}
-                            className={`px-2 py-0.5 rounded text-[8pt] font-bold ${
-                              hasAttemptAny
-                                ? 'bg-amber-100 text-amber-800'
-                                : 'bg-slate-100 text-slate-600'
-                            }`}
-                            title="Toggle Attempt Any X for this section"
-                          >
-                            {hasAttemptAny ? `Any ${sec.attemptAny}` : 'Any: All'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => addQuestionToSection(sec.id)}
-                            className="px-2 py-0.5 rounded bg-sky-100 text-sky-700 text-[8.5pt] font-bold flex items-center gap-0.5"
-                          >
-                            <Plus className="w-3 h-3" /> Q
-                          </button>
-                          {paper.sections.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() => deleteSection(sec.id)}
-                              className="p-0.5 rounded bg-rose-100 text-rose-600"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                            </button>
-                          )}
+                      {sec.instruction && (
+                        <div
+                          contentEditable={!isDuplicate}
+                          suppressContentEditableWarning
+                          onClick={(e) => e.stopPropagation()}
+                          onBlur={(e) =>
+                            updateSectionInstruction(sec.id, e.currentTarget.textContent || '')
+                          }
+                          className="exam-editable italic"
+                          style={{ fontSize: `${Math.max(8, layout.fontSize - 1)}pt` }}
+                        >
+                          {sec.instruction}
                         </div>
                       )}
                     </div>
 
                     {hasWordBank && (
                       <div
-                        onClick={() => !isDuplicate && openWordBankSheet(sec)}
+                        onClick={(e) => {
+                          if (isDuplicate) return;
+                          e.stopPropagation();
+                          openWordBankSheet(sec);
+                        }}
                         className={`border border-black px-2.5 py-1.5 mb-2 text-center ${
                           !isDuplicate ? 'cursor-pointer hover:bg-slate-50' : ''
                         }`}
@@ -949,15 +946,17 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                               if (isDuplicate) return;
                               e.stopPropagation();
                               if (isInlineEditing) return;
+                              setSelectedSecId(null);
                               setSelectedQ(isSelected ? null : { secId: sec.id, qId: q.id });
                             }}
                             onDoubleClick={(e) => {
                               if (isDuplicate) return;
                               e.stopPropagation();
+                              setSelectedSecId(null);
                               setSelectedQ({ secId: sec.id, qId: q.id });
                               setInlineEditQId(q.id);
                             }}
-                            className={`q-block relative rounded transition-all ${
+                            className={`q-block rounded transition-all ${
                               !isDuplicate ? 'cursor-pointer' : ''
                             } ${
                               isInlineEditing
@@ -967,25 +966,9 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                                 : ''
                             }`}
                           >
-                            {/* Quick On-Paper Delete Button when selected (Never prints) */}
-                            {isSelected && !isDuplicate && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  deleteQuestion(sec.id, q.id);
-                                }}
-                                title="Delete this question"
-                                className="no-print absolute -top-2.5 -right-2 z-20 px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[8pt] font-bold flex items-center gap-0.5 shadow"
-                              >
-                                <Trash2 className="w-2.5 h-2.5" /> Delete
-                              </button>
-                            )}
-
                             <div className="flex items-start gap-1.5">
                               <span className="font-bold shrink-0">Q{globalQNum}.</span>
                               <div className="flex-1 min-w-0">
-                                {/* Live Inline Text Editing OR Rendered MathText */}
                                 {isInlineEditing ? (
                                   <div
                                     onClick={(e) => e.stopPropagation()}
@@ -1340,7 +1323,6 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                                 )}
                               </div>
 
-                              {/* Inline Marks Editor or Static Badge */}
                               {layout.showMarksBadge &&
                                 (isInlineEditing ? (
                                   <input
@@ -1372,8 +1354,11 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                 <div className="no-print pt-2 flex justify-center">
                   <button
                     type="button"
-                    onClick={addSection}
-                    className="px-3 py-1 rounded-full border border-dashed border-sky-400 text-sky-700 text-[9.5pt] font-bold flex items-center gap-1"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      addSection();
+                    }}
+                    className="px-3.5 py-1.5 rounded-full border border-dashed border-sky-400 text-sky-700 text-[10pt] font-bold flex items-center gap-1"
                   >
                     <FilePlus2 className="w-3.5 h-3.5" /> Add Section
                   </button>
@@ -1418,7 +1403,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
             </div>
           )}
 
-          {/* Teacher Blueprint Marks-Distribution Summary Table */}
+          {/* Teacher Blueprint Summary Table */}
           {showBlueprintSummary && (
             <div className="mt-3 border-[1.2pt] border-black p-2">
               <div
@@ -1490,24 +1475,19 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   };
 
   return (
-    <div
-      className="space-y-3 pb-32"
-      onClick={() => {
-        setSelectedQ(null);
-        setInlineEditQId(null);
-      }}
-    >
-      {/* Sleek Studio Control Bar */}
+    <div className="space-y-3 pb-44" onClick={clearSelection}>
+      {/* Clean 2-Row Studio Toolbar (Zero Clutter, Large Tap Targets) */}
       <div
         onClick={(e) => e.stopPropagation()}
-        className="no-print liquid-surface rounded-[26px] p-2.5 space-y-2"
+        className="no-print liquid-surface rounded-[26px] p-3 space-y-2.5"
       >
-        <div className="flex items-center justify-between gap-1.5 flex-wrap">
-          <div className="flex items-center gap-1">
+        {/* Row 1: Status + History + Primary Export PDF */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => marksDiff !== 0 && updateMetaField('maxMarks', actualMarks)}
-              className={`btn-bouncy px-2.5 py-1.5 rounded-full text-[11px] font-extrabold flex items-center gap-1 border ${
+              className={`btn-bouncy px-2.5 py-2 rounded-2xl text-xs font-extrabold flex items-center gap-1 border ${
                 marksDiff === 0
                   ? 'bg-emerald-500/12 text-emerald-700 border-emerald-200'
                   : 'bg-amber-500/15 text-amber-800 border-amber-300'
@@ -1523,243 +1503,143 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
 
             <button
               type="button"
+              onClick={() => setShowPreflight(true)}
+              title="Pre-Flight Check"
+              className={`btn-bouncy p-2 rounded-2xl border ${
+                preflightIssues.length === 0
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-600'
+                  : 'bg-amber-50 border-amber-300 text-amber-600'
+              }`}
+            >
+              <ShieldCheck className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
               disabled={!canUndo}
               onClick={onUndo}
               title="Undo"
-              className="btn-bouncy p-1.5 rounded-full bg-white/90 border border-slate-200 text-slate-700 disabled:opacity-30"
+              className="btn-bouncy p-2 rounded-2xl bg-white border border-slate-200 text-slate-700 disabled:opacity-30"
             >
-              <Undo2 className="w-3.5 h-3.5" />
+              <Undo2 className="w-4 h-4" />
             </button>
             <button
               type="button"
               disabled={!canRedo}
               onClick={onRedo}
               title="Redo"
-              className="btn-bouncy p-1.5 rounded-full bg-white/90 border border-slate-200 text-slate-700 disabled:opacity-30"
+              className="btn-bouncy p-2 rounded-2xl bg-white border border-slate-200 text-slate-700 disabled:opacity-30"
             >
-              <Redo2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowReorder(true)}
-              title="Quick Reorder & Bulk Marks"
-              className="btn-bouncy p-1.5 rounded-full bg-white/90 border border-slate-200 text-slate-700"
-            >
-              <ListOrdered className="w-3.5 h-3.5 text-sky-600" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowPreflight(true)}
-              title="Pre-Flight Paper Check"
-              className={`btn-bouncy p-1.5 rounded-full border ${
-                preflightIssues.length === 0
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-600'
-                  : 'bg-amber-50 border-amber-300 text-amber-600'
-              }`}
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
+              <Redo2 className="w-4 h-4" />
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            {sheetHeight > A4_HEIGHT_PX + 10 && !layout.twoUp && (
+          <button
+            type="button"
+            disabled={isExporting}
+            onClick={handleExportPDF}
+            className="btn-bouncy px-4 py-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-sky-500 disabled:opacity-60 text-white text-xs font-extrabold shadow-md shadow-sky-200 flex items-center gap-1.5"
+          >
+            {isExporting ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Download className="w-4 h-4" />
+            )}
+            {isExporting ? 'Saving...' : 'Export PDF'}
+          </button>
+        </div>
+
+        {/* Row 2: 4 Equal-Width Studio Tools (Zero Scrolling) */}
+        <div className="grid grid-cols-4 gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              const next = !isWorksheet;
+              updateLayout({ worksheetMode: next });
+              onToast(next ? 'Worksheet Lines ON' : 'Worksheet Lines OFF');
+            }}
+            className={`btn-bouncy py-2 rounded-2xl text-xs font-bold flex items-center justify-center gap-1 border ${
+              isWorksheet
+                ? 'bg-emerald-500 text-white border-emerald-500 shadow-sm'
+                : 'bg-white text-slate-700 border-slate-200'
+            }`}
+          >
+            <PenLine className="w-3.5 h-3.5" /> Lines
+          </button>
+
+          <button
+            type="button"
+            onClick={() => updateLayout({ showAnswerKey: !layout.showAnswerKey })}
+            className={`btn-bouncy py-2 rounded-2xl text-xs font-bold flex items-center justify-center gap-1 border ${
+              layout.showAnswerKey
+                ? 'bg-gradient-to-r from-amber-500 to-pink-500 text-white border-transparent shadow-sm'
+                : 'bg-white text-slate-700 border-slate-200'
+            }`}
+          >
+            <KeyRound className="w-3.5 h-3.5" /> Key
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowReorder(true)}
+            className="btn-bouncy py-2 rounded-2xl bg-white text-slate-700 border border-slate-200 text-xs font-bold flex items-center justify-center gap-1"
+          >
+            <ListOrdered className="w-3.5 h-3.5 text-sky-500" /> Order
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowLayoutSheet(true)}
+            className="btn-bouncy py-2 rounded-2xl bg-white text-slate-700 border border-slate-200 text-xs font-bold flex items-center justify-center gap-1"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5 text-pink-500" /> Layout
+          </button>
+        </div>
+
+        {/* Slim Zoom & Auto-Fit Row */}
+        <div className="flex items-center justify-between pt-0.5 px-0.5 text-[11px] text-slate-500">
+          <div className="flex items-center gap-1.5 min-w-0">
+            {sheetHeight > A4_HEIGHT_PX + 10 && !layout.twoUp ? (
               <button
                 type="button"
                 onClick={handleAutoFit}
-                className="btn-bouncy px-2.5 py-1.5 rounded-full bg-rose-500 text-white text-[11px] font-extrabold flex items-center gap-1 shadow-sm"
+                className="btn-bouncy px-2.5 py-1 rounded-full bg-rose-500 text-white text-[11px] font-extrabold flex items-center gap-1"
               >
-                <Maximize2 className="w-3 h-3" /> Fit 1P
+                <Maximize2 className="w-3 h-3" /> Fit to 1 Page
               </button>
+            ) : (
+              <span className="truncate">
+                {meta.setCode ? `SET ${meta.setCode} • ` : ''}
+                Tap a question or section to edit
+              </span>
             )}
-
-            <button
-              type="button"
-              onClick={() => {
-                const next = !isWorksheet;
-                updateLayout({ worksheetMode: next });
-                onToast(next ? 'Worksheet Mode ON — writing lines added' : 'Worksheet Mode OFF');
-              }}
-              className={`btn-bouncy px-2.5 py-1.5 rounded-full text-[11px] font-bold flex items-center gap-1 border ${
-                isWorksheet
-                  ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white border-transparent shadow-sm'
-                  : 'bg-white/90 text-slate-700 border-slate-200'
-              }`}
-              title="Toggle Primary Worksheet Writing Lines"
-            >
-              <PenLine className="w-3.5 h-3.5" />
-              Lines
-            </button>
-
-            <button
-              type="button"
-              onClick={() => updateLayout({ showAnswerKey: !layout.showAnswerKey })}
-              className={`btn-bouncy px-2.5 py-1.5 rounded-full text-[11px] font-bold flex items-center gap-1 border ${
-                layout.showAnswerKey
-                  ? 'bg-gradient-to-r from-amber-500 to-pink-500 text-white border-transparent'
-                  : 'bg-white/90 text-slate-700 border-slate-200'
-              }`}
-            >
-              <KeyRound className="w-3.5 h-3.5" />
-              Key
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowLayoutSheet(true)}
-              className="btn-bouncy px-2.5 py-1.5 rounded-full bg-white/90 text-slate-700 border border-slate-200 text-[11px] font-bold flex items-center gap-1"
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-sky-500" />
-              Layout
-            </button>
-
-            <button
-              type="button"
-              disabled={isExporting}
-              onClick={handleExportPDF}
-              className="btn-bouncy px-3 py-1.5 rounded-full bg-gradient-to-r from-emerald-500 to-sky-500 disabled:opacity-60 text-white text-[11px] font-extrabold shadow-md shadow-sky-200 flex items-center gap-1"
-            >
-              {isExporting ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Download className="w-3.5 h-3.5" />
-              )}
-              {isExporting ? 'Saving...' : 'Export PDF'}
-            </button>
           </div>
-        </div>
 
-        {/* Zoom & Hint Strip */}
-        <div className="flex items-center justify-between px-1 text-[10px] text-slate-500">
-          <span>
-            {meta.setCode ? `Active: SET - ${meta.setCode} • ` : ''}
-            Tap to select • Double-tap any question to type live on paper
-          </span>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={() => setZoomMul((z) => Math.max(0.85, Number((z - 0.15).toFixed(2))))}
-              className="p-1 rounded-lg bg-white/80 text-slate-600"
+              className="p-1.5 rounded-xl bg-white border border-slate-200 text-slate-600"
             >
-              <ZoomOut className="w-3 h-3" />
+              <ZoomOut className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
               onClick={() => setZoomMul(1)}
-              className="px-1.5 font-bold text-slate-700"
+              className="px-1.5 font-bold text-slate-700 text-xs"
             >
               {Math.round(zoomMul * 100)}%
             </button>
             <button
               type="button"
               onClick={() => setZoomMul((z) => Math.min(1.6, Number((z + 0.15).toFixed(2))))}
-              className="p-1 rounded-lg bg-white/80 text-slate-600"
+              className="p-1.5 rounded-xl bg-white border border-slate-200 text-slate-600"
             >
-              <ZoomIn className="w-3 h-3" />
+              <ZoomIn className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
       </div>
-
-      {/* Floating Tap-to-Edit Action Pill (Dual Mode: Live Type + Full Edit + Delete) */}
-      {activeSelection && (
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className="no-print fixed bottom-20 left-1/2 -translate-x-1/2 z-40 glass-pill rounded-full px-2 py-1.5 flex items-center gap-1 shadow-2xl animate-sheet-up max-w-[96vw] overflow-x-auto"
-        >
-          {inlineEditQId === activeSelection.q.id ? (
-            <button
-              type="button"
-              onClick={() => setInlineEditQId(null)}
-              className="btn-bouncy shrink-0 px-3 py-1.5 rounded-full bg-emerald-500 text-white text-xs font-extrabold flex items-center gap-1"
-            >
-              <Check className="w-3.5 h-3.5" /> Done Typing
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setInlineEditQId(activeSelection.q.id)}
-              className="btn-bouncy shrink-0 px-2.5 py-1.5 rounded-full bg-emerald-500 text-white text-xs font-bold flex items-center gap-1"
-              title="Edit text live on paper"
-            >
-              <Type className="w-3.5 h-3.5" /> Type
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => {
-              onEditQuestion(activeSelection.sec.id, activeSelection.q);
-              setSelectedQ(null);
-              setInlineEditQId(null);
-            }}
-            className="btn-bouncy shrink-0 px-2.5 py-1.5 rounded-full bg-sky-500 text-white text-xs font-bold flex items-center gap-1"
-          >
-            <Edit3 className="w-3.5 h-3.5" /> Full Edit
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              onQuickDiagram(activeSelection.sec.id, activeSelection.q);
-              setSelectedQ(null);
-              setInlineEditQId(null);
-            }}
-            title="B&W Diagram"
-            className="btn-bouncy shrink-0 p-1.5 rounded-full bg-teal-50 text-teal-700"
-          >
-            <ImageIcon className="w-3.5 h-3.5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              onSaveToBank(activeSelection.q);
-              setSelectedQ(null);
-              setInlineEditQId(null);
-            }}
-            title="Save to Question Bank"
-            className="btn-bouncy shrink-0 p-1.5 rounded-full bg-amber-100 text-amber-700"
-          >
-            <Bookmark className="w-3.5 h-3.5" />
-          </button>
-
-          <button
-            type="button"
-            disabled={activeSelection.idx === 0}
-            onClick={() => moveQuestion(activeSelection.sec.id, activeSelection.q.id, -1)}
-            className="btn-bouncy shrink-0 p-1.5 rounded-full bg-white text-slate-700 disabled:opacity-30"
-          >
-            <ArrowUp className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            disabled={activeSelection.idx === activeSelection.sec.questions.length - 1}
-            onClick={() => moveQuestion(activeSelection.sec.id, activeSelection.q.id, 1)}
-            className="btn-bouncy shrink-0 p-1.5 rounded-full bg-white text-slate-700 disabled:opacity-30"
-          >
-            <ArrowDown className="w-3.5 h-3.5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => deleteQuestion(activeSelection.sec.id, activeSelection.q.id)}
-            className="btn-bouncy shrink-0 px-2.5 py-1.5 rounded-full bg-rose-500 text-white text-xs font-bold flex items-center gap-1"
-          >
-            <Trash2 className="w-3.5 h-3.5" /> Del
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedQ(null);
-              setInlineEditQId(null);
-            }}
-            className="btn-bouncy shrink-0 p-1.5 rounded-full bg-slate-100 text-slate-500"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
 
       {/* Responsive Scaled A4 Sheet Container */}
       <div
@@ -1783,7 +1663,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
             >
               <div className="flex-1 border-t-2 border-dashed border-rose-500" />
               <span className="px-2 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-extrabold">
-                PAGE 1 ENDS HERE (297mm) — Tap &quot;Fit 1P&quot;
+                PAGE 1 ENDS HERE (297mm)
               </span>
               <div className="flex-1 border-t-2 border-dashed border-rose-500" />
             </div>
@@ -1817,6 +1697,208 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
           </div>
         </div>
       </div>
+
+      {/* ===== FULL-WIDTH THUMB-FRIENDLY QUESTION ACTION DOCK (Zero Scrolling, Centered) ===== */}
+      {activeSelection && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="no-print fixed bottom-3 inset-x-3 z-50 flex justify-center pointer-events-none"
+        >
+          <div className="w-full max-w-lg glass-sheet rounded-[28px] p-3 space-y-2.5 shadow-2xl pointer-events-auto animate-sheet-up">
+            {/* Header row: Q info + Up/Down + Close */}
+            <div className="flex items-center justify-between gap-2 px-1">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="px-2.5 py-0.5 rounded-full bg-slate-900 text-white text-xs font-extrabold shrink-0">
+                  Q{activeSelection.globalNum}
+                </span>
+                <span className="text-xs font-bold text-slate-600 truncate">
+                  {activeSelection.q.type.toUpperCase()} • {activeSelection.q.marks}m
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={activeSelection.idx === 0}
+                  onClick={() => moveQuestion(activeSelection.sec.id, activeSelection.q.id, -1)}
+                  className="btn-bouncy p-2 rounded-xl bg-white border border-slate-200 text-slate-700 disabled:opacity-30"
+                  title="Move Up"
+                >
+                  <ArrowUp className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  disabled={activeSelection.idx === activeSelection.sec.questions.length - 1}
+                  onClick={() => moveQuestion(activeSelection.sec.id, activeSelection.q.id, 1)}
+                  className="btn-bouncy p-2 rounded-xl bg-white border border-slate-200 text-slate-700 disabled:opacity-30"
+                  title="Move Down"
+                >
+                  <ArrowDown className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={clearSelection}
+                  className="btn-bouncy p-2 rounded-xl bg-slate-100 text-slate-600"
+                  title="Close"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Row 1: Primary Actions (3 big equal buttons) */}
+            <div className="grid grid-cols-3 gap-2">
+              {inlineEditQId === activeSelection.q.id ? (
+                <button
+                  type="button"
+                  onClick={() => setInlineEditQId(null)}
+                  className="btn-bouncy py-2.5 rounded-2xl bg-emerald-600 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm"
+                >
+                  <Check className="w-4 h-4" /> Done
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setInlineEditQId(activeSelection.q.id)}
+                  className="btn-bouncy py-2.5 rounded-2xl bg-emerald-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm"
+                >
+                  <Type className="w-4 h-4" /> Type Live
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  const sId = activeSelection.sec.id;
+                  const qObj = activeSelection.q;
+                  clearSelection();
+                  onEditQuestion(sId, qObj);
+                }}
+                className="btn-bouncy py-2.5 rounded-2xl bg-sky-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm"
+              >
+                <Edit3 className="w-4 h-4" /> Full Edit
+              </button>
+
+              <button
+                type="button"
+                onClick={() => deleteQuestion(activeSelection.sec.id, activeSelection.q.id)}
+                className="btn-bouncy py-2.5 rounded-2xl bg-rose-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm"
+              >
+                <Trash2 className="w-4 h-4" /> Delete
+              </button>
+            </div>
+
+            {/* Row 2: Secondary Actions (2 big equal buttons) */}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const sId = activeSelection.sec.id;
+                  const qObj = activeSelection.q;
+                  clearSelection();
+                  onQuickDiagram(sId, qObj);
+                }}
+                className="btn-bouncy py-2 rounded-2xl bg-white border border-slate-200 text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5"
+              >
+                <ImageIcon className="w-4 h-4 text-emerald-600" /> B&amp;W Diagram
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onSaveToBank(activeSelection.q);
+                  clearSelection();
+                }}
+                className="btn-bouncy py-2 rounded-2xl bg-white border border-slate-200 text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5"
+              >
+                <Bookmark className="w-4 h-4 text-amber-500" /> Save to Q-Bank
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===== FULL-WIDTH THUMB-FRIENDLY SECTION ACTION DOCK ===== */}
+      {activeSection && !activeSelection && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="no-print fixed bottom-3 inset-x-3 z-50 flex justify-center pointer-events-none"
+        >
+          <div className="w-full max-w-lg glass-sheet rounded-[28px] p-3 space-y-2.5 shadow-2xl pointer-events-auto animate-sheet-up">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <div className="min-w-0">
+                <div className="text-xs font-extrabold text-slate-900 truncate">
+                  {activeSection.sec.title}
+                </div>
+                <div className="text-[10px] text-slate-500">
+                  {activeSection.sec.questions.length} question(s) •{' '}
+                  {calculateSectionMarks(activeSection.sec)} marks
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={clearSelection}
+                className="btn-bouncy p-2 rounded-xl bg-slate-100 text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => addQuestionToSection(activeSection.sec.id)}
+                className="btn-bouncy py-2.5 rounded-2xl bg-sky-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm"
+              >
+                <Plus className="w-4 h-4" /> Add Question
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openWordBankSheet(activeSection.sec)}
+                className="btn-bouncy py-2.5 rounded-2xl bg-emerald-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm"
+              >
+                <Tag className="w-4 h-4" />
+                {activeSection.sec.wordBank?.length ? 'Edit Help Box' : 'Add Help Box'}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => cycleAttemptAny(activeSection.sec)}
+                className="btn-bouncy py-2 rounded-2xl bg-white border border-slate-200 text-slate-700 text-xs font-bold"
+              >
+                {activeSection.sec.attemptAny
+                  ? `Any ${activeSection.sec.attemptAny}`
+                  : 'Attempt: All'}
+              </button>
+
+              <button
+                type="button"
+                disabled={activeSection.idx === 0 || layout.twoUp}
+                onClick={() => toggleSectionBreak(activeSection.sec)}
+                className={`btn-bouncy py-2 rounded-2xl text-xs font-bold flex items-center justify-center gap-1 border disabled:opacity-35 ${
+                  activeSection.sec.pageBreakBefore
+                    ? 'bg-sky-500 text-white border-sky-500'
+                    : 'bg-white text-slate-700 border-slate-200'
+                }`}
+              >
+                <SplitSquareVertical className="w-3.5 h-3.5" /> Page Break
+              </button>
+
+              <button
+                type="button"
+                disabled={paper.sections.length <= 1}
+                onClick={() => deleteSection(activeSection.sec.id)}
+                className="btn-bouncy py-2 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 text-xs font-bold flex items-center justify-center gap-1 disabled:opacity-35"
+              >
+                <Trash2 className="w-3.5 h-3.5" /> Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Section Word Bank / Help Box Editor */}
       {wordBankEditor && (
@@ -1908,7 +1990,6 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               </button>
             </div>
 
-            {/* Anti-Cheating Set Generator + Multi-Set Batch Save */}
             <div className="p-3 rounded-2xl bg-sky-50/70 border border-sky-200/80 space-y-2.5">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -1958,13 +2039,12 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                   onBatchSaveSets(shuffleMcqOpts);
                   setShowLayoutSheet(false);
                 }}
-                className="btn-bouncy w-full py-2 rounded-xl bg-slate-900 text-white text-[11px] font-extrabold"
+                className="btn-bouncy w-full py-2.5 rounded-xl bg-slate-900 text-white text-xs font-extrabold"
               >
                 Save Set A + Set B to Vault (No Overwrite)
               </button>
             </div>
 
-            {/* Worksheet Mode Card */}
             <div className="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200/80 space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -1999,7 +2079,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                     <button
                       type="button"
                       onClick={() => updateLayout({ worksheetLineStyle: 'single' })}
-                      className={`btn-bouncy py-1.5 rounded-xl text-[11px] font-bold border ${
+                      className={`btn-bouncy py-2 rounded-xl text-xs font-bold border ${
                         lineStyle === 'single'
                           ? 'bg-emerald-600 text-white border-emerald-600'
                           : 'bg-white text-slate-600 border-slate-200'
@@ -2010,7 +2090,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                     <button
                       type="button"
                       onClick={() => updateLayout({ worksheetLineStyle: 'fourLine' })}
-                      className={`btn-bouncy py-1.5 rounded-xl text-[11px] font-bold border ${
+                      className={`btn-bouncy py-2 rounded-xl text-xs font-bold border ${
                         lineStyle === 'fourLine'
                           ? 'bg-emerald-600 text-white border-emerald-600'
                           : 'bg-white text-slate-600 border-slate-200'
@@ -2060,7 +2140,6 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               )}
             </div>
 
-            {/* Compact OMR Bubble Strip Toggle */}
             <div className="p-3 rounded-2xl bg-pink-50/70 border border-pink-200/80 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-xl bg-pink-500 text-white flex items-center justify-center">
@@ -2090,7 +2169,6 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               </button>
             </div>
 
-            {/* Teacher Blueprint Summary Table Toggle */}
             <div className="p-3 rounded-2xl bg-amber-50/70 border border-amber-200/80 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-xl bg-amber-500 text-white flex items-center justify-center">
@@ -2120,7 +2198,6 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               </button>
             </div>
 
-            {/* Header Style Picker */}
             <div className="space-y-1.5">
               <span className="text-[11px] font-bold text-slate-500">Header Template</span>
               <div className="grid grid-cols-3 gap-2">
@@ -2135,7 +2212,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                     key={h.id}
                     type="button"
                     onClick={() => updateLayout({ headerStyle: h.id })}
-                    className={`btn-bouncy py-2 rounded-2xl text-xs font-bold border ${
+                    className={`btn-bouncy py-2.5 rounded-2xl text-xs font-bold border ${
                       headerStyle === h.id
                         ? 'bg-slate-900 text-white border-slate-900'
                         : 'bg-white text-slate-600 border-slate-200'
@@ -2147,30 +2224,29 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               </div>
             </div>
 
-            {/* Quick Mode Pills */}
             <div className="grid grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => updateLayout({ twoUp: !layout.twoUp })}
-                className={`btn-bouncy py-2.5 px-2 rounded-2xl text-[11px] font-bold flex items-center justify-center gap-1 border ${
+                className={`btn-bouncy py-2.5 px-2 rounded-2xl text-xs font-bold flex items-center justify-center gap-1 border ${
                   layout.twoUp
                     ? 'bg-gradient-to-r from-pink-500 to-amber-500 text-white border-transparent'
                     : 'bg-white text-slate-700 border-slate-200'
                 }`}
               >
-                <Scissors className="w-3.5 h-3.5" /> 2-Up Paper
+                <Scissors className="w-3.5 h-3.5" /> 2-Up
               </button>
 
               <button
                 type="button"
                 onClick={() => updateLayout({ columns: layout.columns === 1 ? 2 : 1 })}
-                className={`btn-bouncy py-2.5 px-2 rounded-2xl text-[11px] font-bold flex items-center justify-center gap-1 border ${
+                className={`btn-bouncy py-2.5 px-2 rounded-2xl text-xs font-bold flex items-center justify-center gap-1 border ${
                   layout.columns === 2
                     ? 'bg-sky-500 text-white border-sky-500'
                     : 'bg-white text-slate-700 border-slate-200'
                 }`}
               >
-                <Columns2 className="w-3.5 h-3.5" /> {layout.columns}-Column
+                <Columns2 className="w-3.5 h-3.5" /> {layout.columns}-Col
               </button>
 
               <button
@@ -2178,13 +2254,12 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                 onClick={() =>
                   updateLayout({ fontFamily: layout.fontFamily === 'sans' ? 'serif' : 'sans' })
                 }
-                className="btn-bouncy py-2.5 px-2 rounded-2xl text-[11px] font-bold bg-white text-slate-700 border border-slate-200"
+                className="btn-bouncy py-2.5 px-2 rounded-2xl text-xs font-bold bg-white text-slate-700 border border-slate-200"
               >
-                {layout.fontFamily === 'sans' ? 'Sans Font' : 'Serif Font'}
+                {layout.fontFamily === 'sans' ? 'Sans' : 'Serif'}
               </button>
             </div>
 
-            {/* Sliders */}
             <div className="space-y-3 p-3 rounded-2xl bg-white/85 border border-slate-200/70">
               <div>
                 <div className="flex justify-between text-xs font-bold text-slate-700">
@@ -2233,17 +2308,16 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               </div>
             </div>
 
-            {/* MCQ Packing + Polish Toggles */}
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-bold text-slate-500">MCQ Grid</span>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1.5">
                   {([1, 2, 4] as const).map((cols) => (
                     <button
                       key={cols}
                       type="button"
                       onClick={() => updateLayout({ mcqColumns: cols })}
-                      className={`btn-bouncy px-2.5 py-1.5 rounded-xl text-[11px] font-bold border ${
+                      className={`btn-bouncy px-3 py-1.5 rounded-xl text-xs font-bold border ${
                         layout.mcqColumns === cols
                           ? 'bg-emerald-500 text-white border-emerald-500'
                           : 'bg-white text-slate-600 border-slate-200'
@@ -2309,7 +2383,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                 onClick={handleDirectPrint}
                 className="btn-bouncy px-4 py-3.5 rounded-2xl bg-white border border-slate-200 text-slate-700 font-bold text-xs flex items-center justify-center gap-1.5"
               >
-                <Printer className="w-4 h-4" /> System Print
+                <Printer className="w-4 h-4" /> Print
               </button>
               <button
                 type="button"

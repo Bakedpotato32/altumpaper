@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BookOpen,
   Building2,
@@ -11,6 +11,7 @@ import {
   GraduationCap,
   Image as ImageIcon,
   Languages,
+  Minus,
   PenTool,
   Plus,
   Sparkles,
@@ -37,6 +38,7 @@ interface SetupScreenProps {
   onChangePromptConfig: (cfg: PromptConfig) => void;
   blueprints: BlueprintTemplate[];
   onUpdateBlueprints: (templates: BlueprintTemplate[]) => void;
+  onSheetToggle?: (open: boolean) => void;
   onOpenPrompt: () => void;
   onOpenImport: () => void;
   onOpenPreview: () => void;
@@ -62,6 +64,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
   onChangePromptConfig,
   blueprints,
   onUpdateBlueprints,
+  onSheetToggle,
   onOpenPrompt,
   onOpenImport,
   onOpenPreview,
@@ -75,6 +78,10 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
 
   const [showSaveBp, setShowSaveBp] = useState(false);
   const [newBpName, setNewBpName] = useState('');
+
+  useEffect(() => {
+    onSheetToggle?.(showHeaderSheet || showAddSchool);
+  }, [showHeaderSheet, showAddSchool, onSheetToggle]);
 
   const blueprintTotal = promptConfig.blueprint.reduce(
     (sum, r) => sum + Math.max(0, r.count) * Math.max(0, r.marksEach),
@@ -161,7 +168,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
     const next: BlueprintRow = {
       id: 'bp-' + Date.now(),
       type: 'short',
-      label: 'Short Answer Questions',
+      label: 'Short Answer',
       count: 2,
       marksEach: 2,
     };
@@ -205,7 +212,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
 
   return (
     <div className="space-y-4 pb-28 animate-pop-in">
-      {/* 1. Compact School Switcher Strip */}
+      {/* 1. School Switcher Strip */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1 pt-0.5">
         {schools.map((s) => {
           const active = meta.schoolName === s.name;
@@ -214,7 +221,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
               key={s.id}
               type="button"
               onClick={() => selectSchool(s)}
-              className={`btn-bouncy shrink-0 rounded-full px-3.5 py-2 flex items-center gap-2 border transition-all ${
+              className={`btn-bouncy shrink-0 rounded-full px-4 py-2.5 flex items-center gap-2 border transition-all ${
                 active
                   ? 'bg-slate-900 text-white border-slate-900 shadow-lg shadow-slate-900/15'
                   : 'glass-pill text-slate-700 border-white/95'
@@ -225,13 +232,13 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                   active ? 'bg-emerald-400' : 'bg-sky-400'
                 }`}
               />
-              <span className="text-xs font-bold whitespace-nowrap">{s.name}</span>
+              <span className="text-xs font-extrabold whitespace-nowrap">{s.name}</span>
               {schools.length > 1 && !active && (
                 <span
                   onClick={(e) => handleDeleteSchool(s.id, e)}
                   className="ml-0.5 text-slate-400 hover:text-rose-500"
                 >
-                  <X className="w-3 h-3" />
+                  <X className="w-3.5 h-3.5" />
                 </span>
               )}
             </button>
@@ -241,7 +248,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
         <button
           type="button"
           onClick={() => setShowAddSchool(true)}
-          className="btn-bouncy shrink-0 w-9 h-9 rounded-full glass-pill text-sky-600 flex items-center justify-center"
+          className="btn-bouncy shrink-0 w-10 h-10 rounded-full glass-pill text-sky-600 flex items-center justify-center"
           title="Add School Preset"
         >
           <Plus className="w-4 h-4" />
@@ -256,13 +263,13 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 space-y-1">
             <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/15 text-emerald-700">
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-500/15 text-emerald-700">
                 {meta.examName}
               </span>
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/15 text-sky-700">
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-500/15 text-sky-700">
                 {meta.session}
               </span>
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-pink-500/15 text-pink-700">
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-pink-500/15 text-pink-700">
                 {langLabel}
               </span>
             </div>
@@ -275,33 +282,33 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
             </p>
           </div>
 
-          <div className="w-9 h-9 rounded-2xl bg-white/90 border border-slate-200/70 text-sky-600 flex items-center justify-center shrink-0 shadow-sm">
+          <div className="w-10 h-10 rounded-2xl bg-white/90 border border-slate-200/70 text-sky-600 flex items-center justify-center shrink-0 shadow-sm">
             <Edit3 className="w-4 h-4" />
           </div>
         </div>
 
         <div className="mt-3.5 pt-3 border-t border-slate-200/60 flex items-center justify-between text-xs">
-          <div className="flex items-center gap-3 text-slate-600 font-semibold">
+          <div className="flex items-center gap-3 text-slate-700 font-bold">
             <span className="flex items-center gap-1">
-              <GraduationCap className="w-3.5 h-3.5 text-emerald-500" />
+              <GraduationCap className="w-4 h-4 text-emerald-500" />
               {meta.maxMarks} Marks
             </span>
             <span className="flex items-center gap-1">
-              <Clock className="w-3.5 h-3.5 text-amber-500" />
+              <Clock className="w-4 h-4 text-amber-500" />
               {meta.time}
             </span>
           </div>
-          <span className="text-[11px] font-bold text-sky-600 flex items-center gap-0.5">
-            Edit Header <ChevronRight className="w-3.5 h-3.5" />
+          <span className="text-xs font-extrabold text-sky-600 flex items-center gap-0.5">
+            Edit Header <ChevronRight className="w-4 h-4" />
           </span>
         </div>
       </section>
 
-      {/* 3. Source Mode Selector */}
+      {/* 3. Source Mode Selector & Thumb-Friendly Blueprint */}
       <section className="liquid-surface rounded-[28px] p-4 space-y-3.5">
         <div>
           <h3 className="text-sm font-extrabold text-slate-800">Source Material</h3>
-          <p className="text-[11px] text-slate-500">Choose what photos you will attach in AI</p>
+          <p className="text-[11px] text-slate-500">Pick what photos you will attach in AI</p>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5">
@@ -311,7 +318,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
             className={`btn-bouncy p-3.5 rounded-2xl text-left border transition-all ${
               promptConfig.mode === 'handwritten'
                 ? 'bg-gradient-to-br from-emerald-500 to-sky-500 text-white border-transparent shadow-lg shadow-sky-200/80'
-                : 'bg-white/75 text-slate-700 border-white/90'
+                : 'bg-white/80 text-slate-700 border-white/95'
             }`}
           >
             <div
@@ -325,11 +332,11 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
             </div>
             <div className="text-xs font-extrabold">Handwritten Sheet</div>
             <div
-              className={`text-[10px] mt-0.5 leading-snug ${
+              className={`text-[11px] mt-0.5 leading-snug ${
                 promptConfig.mode === 'handwritten' ? 'text-white/85' : 'text-slate-500'
               }`}
             >
-              Exact copy from teacher&apos;s paper
+              Exact copy from pen paper
             </div>
           </button>
 
@@ -339,7 +346,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
             className={`btn-bouncy p-3.5 rounded-2xl text-left border transition-all ${
               promptConfig.mode === 'textbook'
                 ? 'bg-gradient-to-br from-amber-500 via-pink-500 to-rose-500 text-white border-transparent shadow-lg shadow-pink-200/80'
-                : 'bg-white/75 text-slate-700 border-white/90'
+                : 'bg-white/80 text-slate-700 border-white/95'
             }`}
           >
             <div
@@ -353,16 +360,16 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
             </div>
             <div className="text-xs font-extrabold">Book Exercises</div>
             <div
-              className={`text-[10px] mt-0.5 leading-snug ${
+              className={`text-[11px] mt-0.5 leading-snug ${
                 promptConfig.mode === 'textbook' ? 'text-white/85' : 'text-slate-500'
               }`}
             >
-              Pick questions by marks blueprint
+              Generate by marks blueprint
             </div>
           </button>
         </div>
 
-        {/* Textbook Blueprint Builder + Saved Templates */}
+        {/* Textbook Blueprint Builder */}
         {promptConfig.mode === 'textbook' && (
           <div className="space-y-3 pt-3 border-t border-slate-200/60 animate-slide-up">
             <input
@@ -372,27 +379,27 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                 onChangePromptConfig({ ...promptConfig, chaptersRange: e.target.value })
               }
               placeholder="Chapters scope (e.g. Lesson 4 to Lesson 8)"
-              className="glass-input w-full rounded-2xl px-3.5 py-2.5 text-xs font-medium"
+              className="glass-input w-full rounded-2xl px-3.5 py-2.5 text-xs font-semibold"
             />
 
             {/* Saved Blueprint Templates */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-slate-500">Saved Blueprints</span>
+                <span className="text-xs font-bold text-slate-600">Saved Blueprints</span>
                 <button
                   type="button"
                   onClick={() => setShowSaveBp(!showSaveBp)}
-                  className="text-[11px] font-bold text-sky-600"
+                  className="text-xs font-extrabold text-sky-600"
                 >
                   {showSaveBp ? 'Cancel' : '+ Save Current'}
                 </button>
               </div>
-              <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+              <div className="flex gap-1.5 overflow-x-auto pb-1">
                 {blueprints.map((tpl) => (
                   <div
                     key={tpl.id}
                     onClick={() => applyBlueprintTemplate(tpl)}
-                    className="btn-bouncy shrink-0 cursor-pointer px-3 py-1.5 rounded-full bg-white border border-slate-200 text-[11px] font-bold text-slate-700 flex items-center gap-1.5"
+                    className="btn-bouncy shrink-0 cursor-pointer px-3.5 py-2 rounded-full bg-white border border-slate-200 text-xs font-bold text-slate-700 flex items-center gap-1.5"
                   >
                     <span>{tpl.name}</span>
                     {blueprints.length > 1 && (
@@ -401,7 +408,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                           e.stopPropagation();
                           onUpdateBlueprints(blueprints.filter((b) => b.id !== tpl.id));
                         }}
-                        className="text-slate-400 hover:text-rose-500"
+                        className="text-slate-400 hover:text-rose-500 pl-0.5"
                       >
                         ×
                       </span>
@@ -410,18 +417,18 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                 ))}
               </div>
               {showSaveBp && (
-                <div className="flex gap-1.5 pt-1">
+                <div className="flex gap-2 pt-1">
                   <input
                     type="text"
                     value={newBpName}
                     onChange={(e) => setNewBpName(e.target.value)}
                     placeholder="Template name (e.g. 40m Science)"
-                    className="glass-input flex-1 rounded-xl px-3 py-1.5 text-xs"
+                    className="glass-input flex-1 rounded-xl px-3 py-2 text-xs"
                   />
                   <button
                     type="button"
                     onClick={saveCurrentBlueprint}
-                    className="btn-bouncy px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold"
+                    className="btn-bouncy px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-extrabold"
                   >
                     Save
                   </button>
@@ -429,6 +436,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
               )}
             </div>
 
+            {/* Thumb-Friendly Blueprint Rows */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-extrabold text-slate-700">Marks Blueprint</span>
@@ -437,90 +445,128 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                   onClick={() =>
                     blueprintTotal > 0 && onChangeMeta({ ...meta, maxMarks: blueprintTotal })
                   }
-                  className={`btn-bouncy px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                  className={`btn-bouncy px-3 py-1 rounded-full text-xs font-extrabold ${
                     blueprintTotal === meta.maxMarks
                       ? 'bg-emerald-100 text-emerald-700'
                       : 'bg-amber-100 text-amber-800'
                   }`}
                 >
-                  {blueprintTotal} / {meta.maxMarks}m{' '}
-                  {blueprintTotal !== meta.maxMarks && '• Tap to sync'}
+                  {blueprintTotal} / {meta.maxMarks}m
+                  {blueprintTotal !== meta.maxMarks ? ' • Sync' : ' ✓'}
                 </button>
               </div>
 
               {promptConfig.blueprint.map((row) => (
                 <div
                   key={row.id}
-                  className="grid grid-cols-12 gap-1.5 items-center bg-white/80 p-2 rounded-2xl border border-white/95"
+                  className="bg-white/90 p-2.5 rounded-2xl border border-slate-200/80 space-y-2"
                 >
-                  <select
-                    value={row.type}
-                    onChange={(e) => {
-                      const t = e.target.value as QuestionType;
-                      const found = QTYPE_OPTIONS.find((o) => o.value === t);
-                      updateBlueprintRow(row.id, {
-                        type: t,
-                        label: found ? found.label : row.label,
-                      });
-                    }}
-                    className="col-span-5 glass-input rounded-xl px-2 py-1.5 text-[11px] font-semibold"
-                  >
-                    {QTYPE_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                  <div className="col-span-3 flex items-center gap-1">
-                    <input
-                      type="number"
-                      min={1}
-                      value={row.count}
-                      onChange={(e) =>
-                        updateBlueprintRow(row.id, { count: Math.max(0, Number(e.target.value)) })
-                      }
-                      className="glass-input w-full rounded-xl px-2 py-1.5 text-[11px] font-bold text-center"
-                    />
-                    <span className="text-[10px] text-slate-400">Q</span>
-                  </div>
-                  <div className="col-span-3 flex items-center gap-1">
-                    <input
-                      type="number"
-                      min={0.5}
-                      step={0.5}
-                      value={row.marksEach}
-                      onChange={(e) =>
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={row.type}
+                      onChange={(e) => {
+                        const t = e.target.value as QuestionType;
+                        const found = QTYPE_OPTIONS.find((o) => o.value === t);
                         updateBlueprintRow(row.id, {
-                          marksEach: Math.max(0, Number(e.target.value)),
-                        })
-                      }
-                      className="glass-input w-full rounded-xl px-2 py-1.5 text-[11px] font-bold text-center"
-                    />
-                    <span className="text-[10px] text-slate-400">m</span>
+                          type: t,
+                          label: found ? found.label : row.label,
+                        });
+                      }}
+                      className="flex-1 glass-input rounded-xl px-2.5 py-2 text-xs font-bold"
+                    >
+                      {QTYPE_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+
+                    <span className="text-xs font-extrabold text-emerald-700 px-2 py-1 rounded-lg bg-emerald-50">
+                      ={row.count * row.marksEach}m
+                    </span>
+
+                    <button
+                      type="button"
+                      onClick={() => removeBlueprintRow(row.id)}
+                      className="p-2 rounded-xl bg-rose-50 text-rose-500"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => removeBlueprintRow(row.id)}
-                    className="col-span-1 flex justify-center text-slate-400 hover:text-rose-500"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="flex items-center justify-between bg-slate-50 rounded-xl px-2 py-1 border border-slate-200/70">
+                      <span className="text-[11px] font-bold text-slate-500">Questions</span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateBlueprintRow(row.id, { count: Math.max(1, row.count - 1) })
+                          }
+                          className="btn-bouncy w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-700"
+                        >
+                          <Minus className="w-3 h-3" />
+                        </button>
+                        <span className="w-6 text-center text-xs font-extrabold text-slate-900">
+                          {row.count}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => updateBlueprintRow(row.id, { count: row.count + 1 })}
+                          className="btn-bouncy w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-700"
+                        >
+                          <Plus className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between bg-slate-50 rounded-xl px-2 py-1 border border-slate-200/70">
+                      <span className="text-[11px] font-bold text-slate-500">Marks ea</span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateBlueprintRow(row.id, {
+                              marksEach: Math.max(0.5, Number((row.marksEach - 0.5).toFixed(1))),
+                            })
+                          }
+                          className="btn-bouncy w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-700"
+                        >
+                          <Minus className="w-3 h-3" />
+                        </button>
+                        <span className="w-6 text-center text-xs font-extrabold text-emerald-700">
+                          {row.marksEach}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateBlueprintRow(row.id, {
+                              marksEach: Number((row.marksEach + 0.5).toFixed(1)),
+                            })
+                          }
+                          className="btn-bouncy w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-700"
+                        >
+                          <Plus className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               ))}
 
               <button
                 type="button"
                 onClick={addBlueprintRow}
-                className="btn-bouncy w-full py-2 rounded-2xl border border-dashed border-sky-300 text-sky-600 text-xs font-bold bg-sky-50/40 flex items-center justify-center gap-1"
+                className="btn-bouncy w-full py-2.5 rounded-2xl border border-dashed border-sky-300 text-sky-600 text-xs font-extrabold bg-sky-50/40 flex items-center justify-center gap-1"
               >
-                <Plus className="w-3.5 h-3.5" /> Add Row
+                <Plus className="w-4 h-4" /> Add Question Type Row
               </button>
             </div>
           </div>
         )}
 
         {/* Answer Key Toggle + Optional Note */}
-        <div className="space-y-2 pt-1">
+        <div className="space-y-2.5 pt-1">
           <input
             type="text"
             value={promptConfig.extraNotes}
@@ -537,16 +583,16 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                 includeAnswers: !promptConfig.includeAnswers,
               })
             }
-            className="btn-bouncy w-full flex items-center justify-between p-3 rounded-2xl bg-white/75 border border-white/95 text-left"
+            className="btn-bouncy w-full flex items-center justify-between p-3 rounded-2xl bg-white/80 border border-white/95 text-left"
           >
             <div>
-              <div className="text-xs font-bold text-slate-800">Include Teacher Answer Key</div>
-              <div className="text-[10px] text-slate-500">
+              <div className="text-xs font-extrabold text-slate-800">Include Teacher Answer Key</div>
+              <div className="text-[11px] text-slate-500">
                 1-tap toggle to print answers separately
               </div>
             </div>
             <div
-              className={`w-11 h-6 rounded-full p-0.5 transition-colors ${
+              className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
                 promptConfig.includeAnswers ? 'bg-emerald-500' : 'bg-slate-300'
               }`}
             >
@@ -568,23 +614,23 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
           className="btn-bouncy w-full py-4 rounded-[24px] bg-gradient-to-r from-emerald-500 via-sky-500 to-blue-500 text-white font-extrabold text-sm shadow-xl shadow-sky-200/80 flex items-center justify-center gap-2"
         >
           <Sparkles className="w-4 h-4" />
-          Generate &amp; Copy AI Prompt
+          1. Generate &amp; Copy AI Prompt
         </button>
 
         <div className="grid grid-cols-2 gap-2.5">
           <button
             type="button"
             onClick={onOpenImport}
-            className="btn-bouncy py-3.5 rounded-[22px] bg-gradient-to-r from-pink-500 to-amber-500 text-white font-bold text-xs shadow-lg shadow-pink-200/70 flex items-center justify-center gap-1.5"
+            className="btn-bouncy py-3.5 rounded-[22px] bg-gradient-to-r from-pink-500 to-amber-500 text-white font-extrabold text-xs shadow-lg shadow-pink-200/70 flex items-center justify-center gap-1.5"
           >
             <FileJson className="w-4 h-4" />
-            Paste AI JSON
+            2. Paste AI JSON
           </button>
 
           <button
             type="button"
             onClick={onOpenPreview}
-            className="btn-bouncy py-3.5 rounded-[22px] glass-pill text-slate-800 font-bold text-xs flex items-center justify-center gap-1.5"
+            className="btn-bouncy py-3.5 rounded-[22px] glass-pill text-slate-800 font-extrabold text-xs flex items-center justify-center gap-1.5"
           >
             <Eye className="w-4 h-4 text-sky-500" />
             Open A4 Studio
@@ -600,106 +646,107 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="glass-sheet w-full max-w-lg rounded-[32px] p-4 space-y-3.5 max-h-[88vh] overflow-y-auto animate-sheet-up"
+            className="glass-sheet w-full max-w-lg rounded-[32px] flex flex-col max-h-[88vh] overflow-hidden animate-sheet-up"
           >
-            <div className="w-10 h-1.5 rounded-full bg-slate-300/80 mx-auto" />
-
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-base font-extrabold text-slate-900">Paper Header Details</h3>
-                <p className="text-[11px] text-slate-500">Printed cleanly at the top of the A4 sheet</p>
+            <div className="p-4 pb-3 border-b border-slate-200/70 shrink-0 space-y-2">
+              <div className="w-10 h-1.5 rounded-full bg-slate-300/80 mx-auto" />
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-base font-extrabold text-slate-900">Paper Header Details</h3>
+                  <p className="text-[11px] text-slate-500">Printed at the top of the A4 sheet</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowHeaderSheet(false)}
+                  className="btn-bouncy w-8 h-8 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowHeaderSheet(false)}
-                className="btn-bouncy w-8 h-8 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center"
-              >
-                <X className="w-4 h-4" />
-              </button>
             </div>
 
-            <div className="flex items-center justify-between p-2.5 rounded-2xl bg-white/85 border border-slate-200/70">
-              <div className="flex items-center gap-2.5">
-                {meta.logoBase64 ? (
-                  <img
-                    src={meta.logoBase64}
-                    alt="Logo"
-                    className="w-10 h-10 object-contain rounded-xl border border-slate-200 bg-white p-0.5"
-                  />
-                ) : (
-                  <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
-                    <ImageIcon className="w-5 h-5" />
+            <div className="p-4 space-y-3 overflow-y-auto flex-1">
+              <div className="flex items-center justify-between p-3 rounded-2xl bg-white/90 border border-slate-200/70">
+                <div className="flex items-center gap-2.5">
+                  {meta.logoBase64 ? (
+                    <img
+                      src={meta.logoBase64}
+                      alt="Logo"
+                      className="w-10 h-10 object-contain rounded-xl border border-slate-200 bg-white p-0.5"
+                    />
+                  ) : (
+                    <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+                      <ImageIcon className="w-5 h-5" />
+                    </div>
+                  )}
+                  <div>
+                    <div className="text-xs font-extrabold text-slate-800">School B&amp;W Logo</div>
+                    <div className="text-[10px] text-slate-500">Auto-converted to crisp monochrome</div>
                   </div>
-                )}
-                <div>
-                  <div className="text-xs font-bold text-slate-800">School Monochrome Logo</div>
-                  <div className="text-[10px] text-slate-500">Auto-converted to crisp B&amp;W</div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {meta.logoBase64 && (
+                    <button
+                      type="button"
+                      onClick={() => onChangeMeta({ ...meta, logoBase64: undefined })}
+                      className="px-2 py-1 text-xs font-bold text-rose-500"
+                    >
+                      Clear
+                    </button>
+                  )}
+                  <label className="btn-bouncy cursor-pointer px-3 py-2 rounded-xl bg-amber-500 text-white text-xs font-bold">
+                    {meta.logoBase64 ? 'Change' : 'Upload'}
+                    <input type="file" accept="image/*" onChange={handleLogoUpload} className="hidden" />
+                  </label>
                 </div>
               </div>
-              <div className="flex items-center gap-1.5">
-                {meta.logoBase64 && (
-                  <button
-                    type="button"
-                    onClick={() => onChangeMeta({ ...meta, logoBase64: undefined })}
-                    className="px-2 py-1 text-[11px] font-bold text-rose-500"
-                  >
-                    Clear
-                  </button>
-                )}
-                <label className="btn-bouncy cursor-pointer px-3 py-1.5 rounded-xl bg-amber-500 text-white text-[11px] font-bold">
-                  {meta.logoBase64 ? 'Change' : 'Upload'}
-                  <input type="file" accept="image/*" onChange={handleLogoUpload} className="hidden" />
-                </label>
-              </div>
-            </div>
 
-            <div className="space-y-2.5">
               <div>
-                <label className="text-[11px] font-bold text-slate-500 ml-1">School Name</label>
+                <label className="text-xs font-bold text-slate-500 ml-1">School Name</label>
                 <input
                   type="text"
                   value={meta.schoolName}
                   onChange={(e) => onChangeMeta({ ...meta, schoolName: e.target.value })}
-                  className="glass-input w-full rounded-2xl px-3.5 py-2.5 text-sm font-bold text-slate-800"
+                  className="glass-input w-full rounded-2xl px-3.5 py-2.5 text-sm font-bold text-slate-800 mt-0.5"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="text-[11px] font-bold text-slate-500 ml-1">Address</label>
+                  <label className="text-xs font-bold text-slate-500 ml-1">Address</label>
                   <input
                     type="text"
                     value={meta.address}
                     onChange={(e) => onChangeMeta({ ...meta, address: e.target.value })}
-                    className="glass-input w-full rounded-2xl px-3 py-2 text-xs"
+                    className="glass-input w-full rounded-2xl px-3 py-2.5 text-xs mt-0.5"
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-bold text-slate-500 ml-1">Session</label>
+                  <label className="text-xs font-bold text-slate-500 ml-1">Session</label>
                   <input
                     type="text"
                     value={meta.session}
                     onChange={(e) => onChangeMeta({ ...meta, session: e.target.value })}
-                    className="glass-input w-full rounded-2xl px-3 py-2 text-xs font-semibold"
+                    className="glass-input w-full rounded-2xl px-3 py-2.5 text-xs font-bold mt-0.5"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="text-[11px] font-bold text-slate-500 ml-1">Exam Name</label>
+                <label className="text-xs font-bold text-slate-500 ml-1">Exam Name</label>
                 <input
                   type="text"
                   value={meta.examName}
                   onChange={(e) => onChangeMeta({ ...meta, examName: e.target.value })}
-                  className="glass-input w-full rounded-2xl px-3.5 py-2 text-xs font-bold"
+                  className="glass-input w-full rounded-2xl px-3.5 py-2.5 text-xs font-bold mt-0.5"
                 />
-                <div className="flex gap-1.5 overflow-x-auto mt-1.5 pb-0.5">
+                <div className="flex gap-1.5 overflow-x-auto mt-2 pb-0.5">
                   {EXAM_PRESETS.map((ex) => (
                     <button
                       key={ex}
                       type="button"
                       onClick={() => onChangeMeta({ ...meta, examName: ex })}
-                      className={`btn-bouncy shrink-0 px-2.5 py-1 rounded-full text-[10px] font-bold border ${
+                      className={`btn-bouncy shrink-0 px-3 py-1.5 rounded-full text-[11px] font-bold border ${
                         meta.examName === ex
                           ? 'bg-sky-500 text-white border-sky-500'
                           : 'bg-white text-slate-600 border-slate-200'
@@ -713,60 +760,60 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
 
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="text-[11px] font-bold text-slate-500 ml-1">Class</label>
+                  <label className="text-xs font-bold text-slate-500 ml-1">Class</label>
                   <input
                     type="text"
                     value={meta.className}
                     onChange={(e) => onChangeMeta({ ...meta, className: e.target.value })}
-                    className="glass-input w-full rounded-2xl px-3 py-2 text-xs font-bold"
+                    className="glass-input w-full rounded-2xl px-3 py-2.5 text-xs font-bold mt-0.5"
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-bold text-slate-500 ml-1">Subject</label>
+                  <label className="text-xs font-bold text-slate-500 ml-1">Subject</label>
                   <input
                     type="text"
                     value={meta.subject}
                     onChange={(e) => onChangeMeta({ ...meta, subject: e.target.value })}
-                    className="glass-input w-full rounded-2xl px-3 py-2 text-xs font-bold"
+                    className="glass-input w-full rounded-2xl px-3 py-2.5 text-xs font-bold mt-0.5"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-3 gap-2">
                 <div>
-                  <label className="text-[11px] font-bold text-slate-500 ml-1">Max Marks</label>
+                  <label className="text-xs font-bold text-slate-500 ml-1">Max Marks</label>
                   <input
                     type="number"
                     value={meta.maxMarks}
                     onChange={(e) =>
                       onChangeMeta({ ...meta, maxMarks: Number(e.target.value) || 0 })
                     }
-                    className="glass-input w-full rounded-2xl px-3 py-2 text-xs font-extrabold text-emerald-700"
+                    className="glass-input w-full rounded-2xl px-3 py-2.5 text-xs font-extrabold text-emerald-700 mt-0.5"
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-bold text-slate-500 ml-1">Time</label>
+                  <label className="text-xs font-bold text-slate-500 ml-1">Time</label>
                   <input
                     type="text"
                     value={meta.time}
                     onChange={(e) => onChangeMeta({ ...meta, time: e.target.value })}
-                    className="glass-input w-full rounded-2xl px-3 py-2 text-xs font-bold"
+                    className="glass-input w-full rounded-2xl px-3 py-2.5 text-xs font-bold mt-0.5"
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-bold text-slate-500 ml-1">Date</label>
+                  <label className="text-xs font-bold text-slate-500 ml-1">Date</label>
                   <input
                     type="text"
                     value={meta.date}
                     onChange={(e) => onChangeMeta({ ...meta, date: e.target.value })}
                     placeholder="Optional"
-                    className="glass-input w-full rounded-2xl px-3 py-2 text-xs"
+                    className="glass-input w-full rounded-2xl px-3 py-2.5 text-xs mt-0.5"
                   />
                 </div>
               </div>
 
               <div className="space-y-1.5 pt-1">
-                <label className="text-[11px] font-bold text-slate-500 ml-1 flex items-center gap-1">
+                <label className="text-xs font-bold text-slate-500 ml-1 flex items-center gap-1">
                   <Languages className="w-3.5 h-3.5 text-pink-500" /> Language &amp; Instructions
                 </label>
                 <div className="grid grid-cols-3 gap-2">
@@ -790,7 +837,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                               : [...INSTRUCTION_PRESETS.en],
                         })
                       }
-                      className={`btn-bouncy py-2 rounded-2xl text-xs font-bold border ${
+                      className={`btn-bouncy py-2.5 rounded-2xl text-xs font-bold border ${
                         meta.language === lang.id
                           ? 'bg-gradient-to-r from-pink-500 to-rose-500 text-white border-transparent'
                           : 'bg-white text-slate-600 border-slate-200'
@@ -803,13 +850,15 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setShowHeaderSheet(false)}
-              className="btn-bouncy w-full py-3.5 rounded-2xl bg-slate-900 text-white font-extrabold text-xs flex items-center justify-center gap-1.5"
-            >
-              <Check className="w-4 h-4" /> Done
-            </button>
+            <div className="p-3.5 border-t border-slate-200/70 bg-white/75 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowHeaderSheet(false)}
+                className="btn-bouncy w-full py-3.5 rounded-2xl bg-slate-900 text-white font-extrabold text-sm flex items-center justify-center gap-1.5"
+              >
+                <Check className="w-4 h-4" /> Done
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -827,10 +876,10 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
             <div className="w-10 h-1.5 rounded-full bg-slate-300/80 mx-auto" />
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-2xl bg-emerald-500 text-white flex items-center justify-center">
+                <div className="w-9 h-9 rounded-2xl bg-emerald-500 text-white flex items-center justify-center">
                   <Building2 className="w-4 h-4" />
                 </div>
-                <h3 className="text-sm font-extrabold text-slate-900">New School Preset</h3>
+                <h3 className="text-base font-extrabold text-slate-900">New School Preset</h3>
               </div>
               <button
                 type="button"
@@ -846,7 +895,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
               placeholder="School Name"
               value={newSchoolName}
               onChange={(e) => setNewSchoolName(e.target.value)}
-              className="glass-input w-full rounded-2xl px-3.5 py-2.5 text-xs font-bold"
+              className="glass-input w-full rounded-2xl px-3.5 py-2.5 text-sm font-bold"
             />
             <input
               type="text"
@@ -861,12 +910,12 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                 placeholder="Subtitle (optional)"
                 value={newSchoolTag}
                 onChange={(e) => setNewSchoolTag(e.target.value)}
-                className="glass-input rounded-2xl px-3 py-2 text-xs"
+                className="glass-input rounded-2xl px-3 py-2.5 text-xs"
               />
               <select
                 value={newSchoolLang}
                 onChange={(e) => setNewSchoolLang(e.target.value as Language)}
-                className="glass-input rounded-2xl px-3 py-2 text-xs font-semibold"
+                className="glass-input rounded-2xl px-3 py-2.5 text-xs font-bold"
               >
                 <option value="en">English</option>
                 <option value="hi">Hindi</option>
@@ -876,7 +925,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
             <button
               type="button"
               onClick={handleAddSchool}
-              className="btn-bouncy w-full py-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-sky-500 text-white text-xs font-extrabold shadow-md"
+              className="btn-bouncy w-full py-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-sky-500 text-white text-sm font-extrabold shadow-md"
             >
               Save School Preset
             </button>

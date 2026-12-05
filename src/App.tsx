@@ -71,6 +71,7 @@ export default function App() {
 
   const [showPromptModal, setShowPromptModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
+  const [setupSheetOpen, setSetupSheetOpen] = useState(false);
   const [studioSheetOpen, setStudioSheetOpen] = useState(false);
 
   const [editingTarget, setEditingTarget] = useState<{
@@ -90,6 +91,7 @@ export default function App() {
   const anyModalOpen =
     showPromptModal ||
     showImportModal ||
+    setupSheetOpen ||
     studioSheetOpen ||
     Boolean(editingTarget) ||
     Boolean(diagramTarget);
@@ -383,7 +385,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setShowImportModal(true)}
-            className="btn-bouncy shrink-0 px-3 py-1.5 rounded-full bg-gradient-to-r from-pink-500 to-amber-500 text-white text-[11px] font-extrabold shadow-sm flex items-center gap-1"
+            className="btn-bouncy shrink-0 px-3.5 py-1.5 rounded-full bg-gradient-to-r from-pink-500 to-amber-500 text-white text-xs font-extrabold shadow-sm flex items-center gap-1"
           >
             <FileJson className="w-3.5 h-3.5" />
             Paste JSON
@@ -402,6 +404,7 @@ export default function App() {
             onChangePromptConfig={setPromptConfig}
             blueprints={blueprints}
             onUpdateBlueprints={handleUpdateBlueprints}
+            onSheetToggle={setSetupSheetOpen}
             onOpenPrompt={() => setShowPromptModal(true)}
             onOpenImport={() => setShowImportModal(true)}
             onOpenPreview={() => setActiveTab('studio')}

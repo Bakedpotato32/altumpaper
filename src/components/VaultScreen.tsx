@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Bookmark,
   Copy,
@@ -44,6 +44,8 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
 }) => {
   const [subTab, setSubTab] = useState<'papers' | 'bank'>('papers');
   const [query, setQuery] = useState('');
+  const [selectedSubject, setSelectedSubject] = useState<string>('All');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const handleRestoreFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -55,6 +57,14 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
     reader.readAsText(file);
     e.target.value = '';
   };
+
+  const bankSubjects = useMemo(() => {
+    const set = new Set<string>();
+    questionBank.forEach((b) => {
+      if (b.subject.trim()) set.add(b.subject.trim());
+    });
+    return ['All', ...Array.from(set)];
+  }, [questionBank]);
 
   const filteredPapers = papers.filter((p) => {
     const q = query.toLowerCase().trim();
@@ -68,6 +78,9 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
   });
 
   const filteredBank = questionBank.filter((b) => {
+    if (selectedSubject !== 'All' && b.subject.trim() !== selectedSubject) {
+      return false;
+    }
     const q = query.toLowerCase().trim();
     if (!q) return true;
     return (
@@ -79,16 +92,19 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
   });
 
   return (
-    <div className="space-y-4 pb-28 animate-pop-in">
+    <div className="space-y-4 pb-28 animate-pop-in" onClick={() => setConfirmDeleteId(null)}>
       {/* Header + Backup/Restore Card */}
-      <div className="liquid-surface rounded-[28px] p-4 space-y-3">
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="liquid-surface rounded-[28px] p-4 space-y-3"
+      >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-2xl bg-gradient-to-br from-pink-500 to-amber-500 text-white flex items-center justify-center shadow-sm">
-              <FolderOpen className="w-4 h-4" />
+            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-pink-500 to-amber-500 text-white flex items-center justify-center shadow-sm">
+              <FolderOpen className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-sm font-extrabold text-slate-900">Vault &amp; Question Bank</h2>
+              <h2 className="text-base font-extrabold text-slate-900">Vault &amp; Q-Bank</h2>
               <p className="text-[11px] text-slate-500">
                 {papers.length} paper(s) • {questionBank.length} banked Q(s)
               </p>
@@ -98,9 +114,9 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
           <button
             type="button"
             onClick={onCreateNew}
-            className="btn-bouncy px-3 py-2 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center gap-1 shadow-sm"
+            className="btn-bouncy px-3.5 py-2.5 rounded-full bg-slate-900 text-white text-xs font-extrabold flex items-center gap-1 shadow-sm"
           >
-            <Plus className="w-3.5 h-3.5" /> New
+            <Plus className="w-4 h-4" /> New Paper
           </button>
         </div>
 
@@ -109,13 +125,13 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
           <button
             type="button"
             onClick={onBackupVault}
-            className="btn-bouncy py-2 rounded-2xl bg-emerald-500/12 text-emerald-800 text-xs font-extrabold flex items-center justify-center gap-1.5"
+            className="btn-bouncy py-2.5 rounded-2xl bg-emerald-500/12 border border-emerald-200/70 text-emerald-800 text-xs font-extrabold flex items-center justify-center gap-1.5"
           >
-            <Download className="w-3.5 h-3.5" /> Backup JSON
+            <Download className="w-4 h-4" /> Backup to Downloads
           </button>
 
-          <label className="btn-bouncy cursor-pointer py-2 rounded-2xl bg-sky-500/12 text-sky-800 text-xs font-extrabold flex items-center justify-center gap-1.5">
-            <Upload className="w-3.5 h-3.5" /> Restore JSON
+          <label className="btn-bouncy cursor-pointer py-2.5 rounded-2xl bg-sky-500/12 border border-sky-200/70 text-sky-800 text-xs font-extrabold flex items-center justify-center gap-1.5">
+            <Upload className="w-4 h-4" /> Restore Backup
             <input
               type="file"
               accept=".json,application/json"
@@ -125,25 +141,25 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
           </label>
         </div>
 
-        {/* Segmented Switcher: Papers vs Question Bank */}
-        <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-slate-100/80">
+        {/* Segmented Switcher */}
+        <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-slate-100/90">
           <button
             type="button"
             onClick={() => setSubTab('papers')}
-            className={`btn-bouncy py-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 ${
+            className={`btn-bouncy py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 ${
               subTab === 'papers' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'
             }`}
           >
-            <FileText className="w-3.5 h-3.5" /> Saved Papers ({papers.length})
+            <FileText className="w-4 h-4" /> Papers ({papers.length})
           </button>
           <button
             type="button"
             onClick={() => setSubTab('bank')}
-            className={`btn-bouncy py-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 ${
+            className={`btn-bouncy py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 ${
               subTab === 'bank' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'
             }`}
           >
-            <Bookmark className="w-3.5 h-3.5" /> Q-Bank ({questionBank.length})
+            <Bookmark className="w-4 h-4" /> Q-Bank ({questionBank.length})
           </button>
         </div>
 
@@ -156,14 +172,34 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
             placeholder={
               subTab === 'papers'
                 ? 'Search class, subject, school, or exam...'
-                : 'Search saved questions by subject, class, or text...'
+                : 'Search banked questions...'
             }
-            className="glass-input w-full rounded-2xl pl-9 pr-3.5 py-2.5 text-xs"
+            className="glass-input w-full rounded-2xl pl-10 pr-3.5 py-2.5 text-xs font-medium"
           />
         </div>
+
+        {/* Subject Filter Chips in Q-Bank */}
+        {subTab === 'bank' && bankSubjects.length > 2 && (
+          <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+            {bankSubjects.map((subj) => (
+              <button
+                key={subj}
+                type="button"
+                onClick={() => setSelectedSubject(subj)}
+                className={`btn-bouncy shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border ${
+                  selectedSubject === subj
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-slate-600 border-slate-200'
+                }`}
+              >
+                {subj}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
-      {/* Papers List */}
+      {/* Saved Papers List */}
       {subTab === 'papers' ? (
         filteredPapers.length === 0 ? (
           <div className="liquid-surface rounded-[28px] p-8 text-center space-y-2">
@@ -174,9 +210,10 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
             </p>
           </div>
         ) : (
-          <div className="space-y-2.5">
+          <div className="space-y-3">
             {filteredPapers.map((p) => {
               const isCurrent = p.id === currentPaperId;
+              const isConfirming = confirmDeleteId === p.id;
               const totalMarks = calculatePaperMarks(p);
               const qCount = p.sections.reduce((s, sec) => s + sec.questions.length, 0);
               const dateStr = new Date(p.updatedAt).toLocaleDateString('en-IN', {
@@ -188,20 +225,25 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
                 <div
                   key={p.id}
                   onClick={() => onOpenPaper(p)}
-                  className={`btn-bouncy liquid-surface rounded-[26px] p-4 cursor-pointer transition-all ${
+                  className={`btn-bouncy liquid-surface rounded-[26px] p-4 cursor-pointer transition-all space-y-2.5 ${
                     isCurrent ? 'ring-2 ring-sky-400/80' : ''
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-sky-500/15 text-sky-700">
+                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-sky-500/15 text-sky-700">
                           {p.meta.className}
                         </span>
-                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/15 text-emerald-700">
+                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-500/15 text-emerald-700">
                           {p.meta.subject}
                         </span>
-                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-800">
+                        {p.meta.setCode && (
+                          <span className="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-slate-900 text-white">
+                            Set {p.meta.setCode}
+                          </span>
+                        )}
+                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-800">
                           {totalMarks}m • {qCount}Q
                         </span>
                       </div>
@@ -209,34 +251,44 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
                         {p.meta.examName} — {p.meta.schoolName}
                       </h3>
                       <p className="text-[11px] text-slate-500 mt-0.5">
-                        Session {p.meta.session} • {dateStr}
+                        Session {p.meta.session} • Updated {dateStr}
                       </p>
                     </div>
+                  </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
+                  {/* Clean Thumb-Friendly Footer Row */}
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200/60"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onDuplicatePaper(p)}
+                      className="btn-bouncy px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1"
+                    >
+                      <Copy className="w-3.5 h-3.5" /> Duplicate
+                    </button>
+
+                    {isConfirming ? (
                       <button
                         type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onDuplicatePaper(p);
-                        }}
-                        title="Duplicate paper"
-                        className="btn-bouncy p-2 rounded-xl bg-white/85 border border-slate-200/70 text-slate-600"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
+                        onClick={() => {
                           onDeletePaper(p.id);
+                          setConfirmDeleteId(null);
                         }}
-                        title="Delete paper"
-                        className="btn-bouncy p-2 rounded-xl bg-rose-50 text-rose-500"
+                        className="btn-bouncy px-3 py-1.5 rounded-xl bg-rose-500 text-white text-xs font-extrabold flex items-center gap-1 shadow-sm"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="w-3.5 h-3.5" /> Tap to Confirm
                       </button>
-                    </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(p.id)}
+                        className="btn-bouncy px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 text-xs font-bold flex items-center gap-1"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" /> Delete
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -249,52 +301,75 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
           <Bookmark className="w-10 h-10 text-amber-400 mx-auto" />
           <div className="text-sm font-extrabold text-slate-800">Question Bank is empty</div>
           <p className="text-xs text-slate-500">
-            In A4 Studio, tap any question and press the Bookmark icon to save it here for reuse.
+            Tap any question in A4 Studio and hit &quot;Save to Q-Bank&quot; to reuse it anytime.
           </p>
         </div>
       ) : (
-        <div className="space-y-2.5">
-          {filteredBank.map((entry) => (
-            <div
-              key={entry.bankId}
-              className="liquid-surface rounded-[24px] p-3.5 space-y-2"
-            >
-              <div className="flex items-center justify-between gap-2">
+        <div className="space-y-3">
+          {filteredBank.map((entry) => {
+            const isConfirming = confirmDeleteId === entry.bankId;
+            return (
+              <div
+                key={entry.bankId}
+                onClick={(e) => e.stopPropagation()}
+                className="liquid-surface rounded-[24px] p-4 space-y-2.5"
+              >
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-sky-500/15 text-sky-700">
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-sky-500/15 text-sky-700">
                     {entry.className}
                   </span>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/15 text-emerald-700">
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-500/15 text-emerald-700">
                     {entry.subject}
                   </span>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-pink-500/15 text-pink-700 uppercase">
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-pink-500/15 text-pink-700 uppercase">
                     {entry.question.type} • {entry.question.marks}m
                   </span>
                 </div>
 
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="text-xs font-semibold text-slate-800 leading-relaxed">
+                  <MathText
+                    text={
+                      entry.question.text ||
+                      entry.question.assertionText ||
+                      entry.question.passageTitle ||
+                      '(Question)'
+                    }
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200/60">
                   <button
                     type="button"
                     onClick={() => onInsertBankQuestion(entry)}
-                    className="btn-bouncy px-2.5 py-1 rounded-full bg-slate-900 text-white text-[11px] font-bold flex items-center gap-1"
+                    className="btn-bouncy px-3.5 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-extrabold flex items-center gap-1"
                   >
-                    <PlusCircle className="w-3.5 h-3.5" /> Insert
+                    <PlusCircle className="w-3.5 h-3.5" /> Insert into Paper
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteBankQuestion(entry.bankId)}
-                    className="btn-bouncy p-1.5 rounded-xl bg-rose-50 text-rose-500"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+
+                  {isConfirming ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onDeleteBankQuestion(entry.bankId);
+                        setConfirmDeleteId(null);
+                      }}
+                      className="btn-bouncy px-3 py-1.5 rounded-xl bg-rose-500 text-white text-xs font-extrabold"
+                    >
+                      Confirm Delete
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(entry.bankId)}
+                      className="btn-bouncy p-2 rounded-xl bg-rose-50 text-rose-500"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
               </div>
-
-              <div className="text-xs font-medium text-slate-800 leading-relaxed">
-                <MathText text={entry.question.text || entry.question.assertionText || entry.question.passageTitle || '(Question)'} />
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
