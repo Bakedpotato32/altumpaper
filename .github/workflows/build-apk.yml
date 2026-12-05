@@ -82,9 +82,10 @@ jobs:
           tag_name: v${{ steps.pkg.outputs.version }}
           name: AltumPaper v${{ steps.pkg.outputs.version }}
           body: |
-            - Pinned collapsible A4 Studio toolbar & sticky Page Jumper
-            - MS Word-style tap-to-select, drag-to-resize, shift & text wrap (Wrap L / Wrap R) for all figures
-            - 10-Generator SVG Visual Studio (Clock, Abacus, Fractions, Number Line, 2D Geometry, Angle/Protractor, Base-10, Thermometer, Bar Graph & Science Circuit/Optics)
-            - Permanently signed Release APK with live download progress bar & Save APK to Downloads
+            - Major v6.0 Book Bank First Overhaul (Home | Bank | Studio | Vault)
+            - Digitize end-of-chapter book exercises once & review/edit directly on the real A4 sheet
+            - Offline Auto-Paper Generator (by Marks/Presets, prioritizing unused Qs) & Manual Picker
+            - 1-Tap Swap Q from Book Bank inside A4 Studio + Shareable Chapter Packs (.json)
+            - School & Class filter chips in Exam Vault + all v5.3 SVG & MS Word figure tools
           files: AltumPaper-v${{ steps.pkg.outputs.version }}.apk
           make_latest: true

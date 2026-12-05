@@ -1,7 +1,7 @@
 {
   "name": "altumpaper",
   "private": true,
-  "version": "5.3.2",
+  "version": "6.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host",

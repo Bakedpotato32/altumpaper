@@ -334,3 +334,12 @@ export function calculateSectionMarks(sec: QuestionSection): number {
 export function calculatePaperMarks(paper: ExamPaper): number {
   return paper.sections.reduce((sum, sec) => sum + calculateSectionMarks(sec), 0);
 }
+
+export function saveQuestionBankAll(items: BankQuestion[]): BankQuestion[] {
+  try {
+    localStorage.setItem(BANK_KEY, JSON.stringify(items));
+  } catch {
+    // ignore storage quota errors
+  }
+  return items;
+}

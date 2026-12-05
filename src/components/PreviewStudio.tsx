@@ -4,6 +4,7 @@ import {
   ArrowDown,
   ArrowUp,
   Bookmark,
+  BookOpen,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -81,6 +82,10 @@ interface PreviewStudioProps {
   onUndo: () => void;
   onRedo: () => void;
   onSaveToBank: (question: QuestionItem) => void;
+  onSwapFromBank?: (sectionId: string, question: QuestionItem) => void;
+  onSaveQuestionToChapter?: (sectionId: string, question: QuestionItem) => void;
+  onSaveAllToChapter?: () => void;
+  onExitChapterReview?: () => void;
   onBatchSaveSets: (shuffleOptions: boolean) => void;
   onToast: (msg: string) => void;
 }
@@ -138,6 +143,10 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   onUndo,
   onRedo,
   onSaveToBank,
+  onSwapFromBank,
+  onSaveQuestionToChapter,
+  onSaveAllToChapter,
+  onExitChapterReview,
   onBatchSaveSets,
   onToast,
 }) => {
@@ -173,6 +182,19 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   const [oversizedIssues, setOversizedIssues] = useState<PreflightIssue[]>([]);
 
   const actualMarks = calculatePaperMarks(paper);
+  const reviewCtx = paper.reviewContext;
+  const isReviewMode = Boolean(reviewCtx);
+  const reviewStats = useMemo(() => {
+    let total = 0;
+    let saved = 0;
+    paper.sections.forEach((sec) => {
+      sec.questions.forEach((q) => {
+        total += 1;
+        if (q.bankId) saved += 1;
+      });
+    });
+    return { total, saved };
+  }, [paper.sections]);
   const marksDiff = actualMarks - paper.meta.maxMarks;
   const { layout, meta } = paper;
   const isHi = meta.language === 'hi';
@@ -1660,6 +1682,11 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                   <div>
                     <MathText text={q.text} />
                     {q.type === 'tf' && <span className="font-bold ml-2">[ True / False ]</span>}
+                    {isReviewMode && !isStatic && q.bankId && (
+                      <span className="no-print inline-flex items-center gap-0.5 ml-1.5 px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[7.5pt] font-extrabold align-middle">
+                        ✓ Banked
+                      </span>
+                    )}
                   </div>
                 )}
 
@@ -2176,6 +2203,56 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         onClick={(e) => e.stopPropagation()}
         className="no-print sticky top-[62px] z-30 space-y-1.5"
       >
+        {/* Chapter Review Mode Banner */}
+        {isReviewMode && reviewCtx && (
+          <div className="rounded-[24px] bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 text-white p-3 shadow-lg shadow-emerald-900/15 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+                  <BookOpen className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold truncate">
+                    Reviewing: {reviewCtx.chapter}
+                  </div>
+                  <div className="text-[10px] font-bold text-white/85 truncate">
+                    {reviewCtx.className} • {reviewCtx.subject} • {reviewStats.saved}/{reviewStats.total} Banked
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  hapticTap();
+                  clearSelection();
+                  onExitChapterReview?.();
+                }}
+                className="btn-bouncy shrink-0 px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-[11px] font-extrabold"
+              >
+                Exit
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  hapticSuccess();
+                  clearSelection();
+                  onSaveAllToChapter?.();
+                }}
+                className="btn-bouncy flex-1 py-2 rounded-xl bg-white text-emerald-800 text-xs font-extrabold shadow-sm flex items-center justify-center gap-1.5"
+              >
+                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                {reviewStats.saved === reviewStats.total && reviewStats.total > 0
+                  ? `All ${reviewStats.total} Qs Banked (Update All)`
+                  : `Save All ${reviewStats.total} Qs to Chapter Bank`}
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="liquid-surface rounded-[24px] p-2.5 space-y-2 shadow-lg shadow-slate-900/5">
           {/* Row 1: Always-Visible Compact Strip */}
           <div className="flex items-center justify-between gap-1.5">
@@ -2574,7 +2651,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className={`grid ${!isReviewMode && onSwapFromBank ? 'grid-cols-3' : 'grid-cols-2'} gap-2`}>
               <button
                 type="button"
                 onClick={() => {
@@ -2583,20 +2660,60 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                   clearSelection();
                   onQuickDiagram(sId, qObj);
                 }}
-                className="btn-bouncy py-2 rounded-2xl bg-white border border-slate-200 text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5"
+                className="btn-bouncy py-2 rounded-2xl bg-white border border-slate-200 text-slate-700 text-[11px] font-bold flex items-center justify-center gap-1"
               >
-                <ImageIcon className="w-4 h-4 text-emerald-600" /> B&amp;W Diagram
+                <ImageIcon className="w-3.5 h-3.5 text-emerald-600" /> Diagram
               </button>
+
+              {!isReviewMode && onSwapFromBank && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticTap();
+                    const sId = activeSelection.sec.id;
+                    const qObj = activeSelection.q;
+                    clearSelection();
+                    onSwapFromBank(sId, qObj);
+                  }}
+                  className="btn-bouncy py-2 rounded-2xl bg-sky-50 border border-sky-200 text-sky-800 text-[11px] font-extrabold flex items-center justify-center gap-1"
+                >
+                  <Shuffle className="w-3.5 h-3.5 text-sky-600" /> Swap Q
+                </button>
+              )}
 
               <button
                 type="button"
                 onClick={() => {
-                  onSaveToBank(activeSelection.q);
+                  hapticSuccess();
+                  if (isReviewMode && onSaveQuestionToChapter) {
+                    onSaveQuestionToChapter(activeSelection.sec.id, activeSelection.q);
+                  } else {
+                    onSaveToBank(activeSelection.q);
+                  }
                   clearSelection();
                 }}
-                className="btn-bouncy py-2 rounded-2xl bg-white border border-slate-200 text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5"
+                className={`btn-bouncy py-2 rounded-2xl text-xs font-extrabold flex items-center justify-center gap-1.5 border ${
+                  isReviewMode
+                    ? activeSelection.q.bankId
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                      : 'bg-emerald-500 border-emerald-500 text-white shadow-sm'
+                    : 'bg-white border-slate-200 text-slate-700 font-bold'
+                }`}
               >
-                <Bookmark className="w-4 h-4 text-amber-500" /> Save to Q-Bank
+                <Bookmark
+                  className={`w-4 h-4 ${
+                    isReviewMode
+                      ? activeSelection.q.bankId
+                        ? 'text-emerald-600'
+                        : 'text-white'
+                      : 'text-amber-500'
+                  }`}
+                />
+                {isReviewMode
+                  ? activeSelection.q.bankId
+                    ? 'Update in Chapter'
+                    : 'Save to Chapter'
+                  : 'Save to Q-Bank'}
               </button>
             </div>
           </div>

@@ -4,7 +4,10 @@ import {
   BookOpen,
   Building2,
   Check,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
+  Wand2,
   Clock,
   Edit3,
   Eye,
@@ -52,6 +55,9 @@ interface SetupScreenProps {
   onOpenPrompt: () => void;
   onOpenImport: () => void;
   onOpenPreview: () => void;
+  bankStats?: { chapters: number; questions: number };
+  onOpenDigitize?: () => void;
+  onOpenBank?: () => void;
 }
 
 const QTYPE_OPTIONS: { value: QuestionType; label: string }[] = [
@@ -113,10 +119,14 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
   onOpenPrompt,
   onOpenImport,
   onOpenPreview,
+  bankStats = { chapters: 0, questions: 0 },
+  onOpenDigitize,
+  onOpenBank,
 }) => {
   const [showHeaderSheet, setShowHeaderSheet] = useState(false);
   const [showAddSchool, setShowAddSchool] = useState(false);
   const [showNewPresetSheet, setShowNewPresetSheet] = useState(false);
+  const [showDirectAI, setShowDirectAI] = useState(bankStats.chapters === 0);
 
   // Explicit active preset state so tapping again cleanly unselects it
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
@@ -520,6 +530,68 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
         </div>
       </section>
 
+      {/* ===== PRIORITY #1: OFFLINE BOOK BANK HERO ===== */}
+      <section className="rounded-[30px] p-4 bg-gradient-to-br from-emerald-500 via-teal-500 to-sky-600 text-white shadow-xl shadow-sky-200/80 space-y-3.5 relative overflow-hidden">
+        <div className="flex items-start justify-between gap-3">
+          <div className="space-y-1 min-w-0">
+            <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/20 text-[10px] font-extrabold uppercase tracking-wider">
+              <Sparkles className="w-3 h-3" /> Priority #1 · Offline Forever
+            </div>
+            <h3 className="text-base font-extrabold leading-tight">
+              Book Bank Paper Builder
+            </h3>
+            <p className="text-[11px] font-medium text-white/90 leading-snug">
+              Digitize textbook exercises once → generate unlimited exams offline in 10 seconds.
+            </p>
+          </div>
+          <div className="px-3 py-1.5 rounded-2xl bg-white/15 backdrop-blur-md text-center shrink-0">
+            <div className="text-sm font-extrabold leading-none">{bankStats.chapters}</div>
+            <div className="text-[9px] font-bold uppercase tracking-wider text-white/85 mt-0.5">
+              Chapters
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => onOpenDigitize?.()}
+            className="btn-bouncy py-3 px-3 rounded-2xl bg-white text-emerald-800 text-xs font-extrabold shadow-md flex items-center justify-center gap-1.5"
+          >
+            <Plus className="w-4 h-4" /> Digitize Chapter
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenBank?.()}
+            className="btn-bouncy py-3 px-3 rounded-2xl bg-slate-900/90 text-white text-xs font-extrabold shadow-md flex items-center justify-center gap-1.5"
+          >
+            <Wand2 className="w-4 h-4 text-emerald-400" />
+            {bankStats.questions > 0 ? `Build (${bankStats.questions} Qs)` : 'Open Book Bank'}
+          </button>
+        </div>
+      </section>
+
+      {/* ===== PRIORITY #2: QUICK DIRECT AI PAPER (COLLAPSIBLE) ===== */}
+      <button
+        type="button"
+        onClick={() => setShowDirectAI((v) => !v)}
+        className="btn-bouncy w-full liquid-surface rounded-[22px] px-4 py-3 flex items-center justify-between gap-2 text-left"
+      >
+        <div className="min-w-0">
+          <div className="text-[10px] font-extrabold uppercase tracking-wider text-pink-600">
+            Method 2 · Quick Direct AI Paper
+          </div>
+          <div className="text-xs font-extrabold text-slate-800 truncate">
+            Handwritten Sheet, Exam Presets &amp; Direct Prompt
+          </div>
+        </div>
+        <div className="w-8 h-8 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
+          {showDirectAI ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+        </div>
+      </button>
+
+      {showDirectAI && (
+        <div className="space-y-4">
       {/* 3. Toggleable Board & Custom Exam Presets */}
       <section className="liquid-surface rounded-[26px] p-3.5 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
@@ -962,6 +1034,9 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
           </button>
         </div>
       </div>
+
+        </div>
+      )}
 
       {/* ===== iOS Bottom Sheet: Create Custom Named Preset ===== */}
       {showNewPresetSheet && (

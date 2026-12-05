@@ -175,6 +175,7 @@ export interface MathVisual {
 
 export interface QuestionItem {
   id: string;
+  bankId?: string;
   type: QuestionType;
   text: string;
   marks: number;
@@ -247,6 +248,7 @@ export interface LayoutSettings {
 
 export interface ExamPaper {
   id: string;
+  reviewContext?: ChapterReviewContext;
   updatedAt: number;
   meta: PaperMeta;
   sections: QuestionSection[];
@@ -260,4 +262,11 @@ export interface PromptConfig {
   includeAnswers: boolean;
   verbatimBookOnly?: boolean;
   blueprint: BlueprintRow[];
+}
+
+export interface ChapterReviewContext {
+  className: string;
+  subject: string;
+  chapter: string;
+  language: Language;
 }

@@ -1,0 +1,815 @@
+import { Capacitor, registerPlugin } from '@capacitor/core';
+import { INSTRUCTION_PRESETS } from './presets';
+import { saveQuestionBankAll } from './storage';
+import type {
+  BankQuestion,
+  BlueprintRow,
+  ChapterReviewContext,
+  ExamPaper,
+  LayoutSettings,
+  PaperMeta,
+  QuestionItem,
+  QuestionSection,
+  QuestionType,
+} from './types';
+
+export interface ChapterSummary {
+  key: string;
+  className: string;
+  subject: string;
+  chapter: string;
+  totalQuestions: number;
+  byType: Partial<Record<QuestionType, number>>;
+  items: BankQuestion[];
+}
+
+const TYPE_SECTION_TITLES: Record<QuestionType, { en: string; hi: string }> = {
+  mcq: { en: 'Multiple Choice Questions (MCQ)', hi: 'बहुविकल्पीय प्रश्न (MCQ)' },
+  fill: { en: 'Fill in the Blanks', hi: 'रिक्त स्थानों की पूर्ति कीजिए' },
+  tf: { en: 'True / False', hi: 'सत्य / असत्य' },
+  match: { en: 'Match the Following', hi: 'सही मिलान कीजिए' },
+  assertion: { en: 'Assertion & Reason', hi: 'अभिकथन एवं कारण' },
+  short: { en: 'Short Answer Questions', hi: 'लघु उत्तरीय प्रश्न' },
+  long: { en: 'Long Answer Questions', hi: 'दीर्घ उत्तरीय प्रश्न' },
+  passage: { en: 'Passage / Case Study', hi: 'गद्यांश / केस स्टडी' },
+};
+
+const VALID_TYPES: QuestionType[] = [
+  'mcq',
+  'fill',
+  'tf',
+  'match',
+  'short',
+  'long',
+  'assertion',
+  'passage',
+];
+
+export function buildChapterDigitizePrompt(
+  ctx: ChapterReviewContext,
+  options: { verbatim?: boolean; includeAnswers?: boolean; extraNotes?: string } = {}
+): string {
+  const verbatim = options.verbatim !== false;
+  const includeAnswers = options.includeAnswers !== false;
+  const langRule =
+    ctx.language === 'hi'
+      ? 'Output all questions, options, and answers strictly in Hindi (Devanagari script).'
+      : ctx.language === 'bilingual'
+      ? 'Preserve both English and Hindi (Devanagari) text as printed in the book.'
+      : 'Output all questions, options, and answers strictly in English.';
+
+  return [
+    `You are digitizing ALL end-of-chapter textbook exercises into a permanent school question bank.`,
+    `Book Metadata: Class = ${ctx.className} | Subject = ${ctx.subject} | Chapter = ${ctx.chapter}.`,
+    ``,
+    `STRICT RULES:`,
+    `1. Extract EVERY SINGLE exercise question visible in the attached textbook photos (MCQs, Fill in the Blanks, True/False, Match Columns, Very Short, Short, Long, Case Studies, Assertion-Reason). Do NOT skip any question.`,
+    verbatim
+      ? `2. VERBATIM LOCK: Copy the exact wording, numbers, and sub-parts straight from the book photos. Do NOT invent new questions or rewrite textbook questions.`
+      : `2. Keep questions faithful to the attached textbook pages while fixing obvious OCR/print typos.`,
+    `3. ${langRule}`,
+    `4. Wrap math expressions, fractions, powers, and chemical formulas in LaTeX $...$ (escape backslashes as \\\\ inside JSON strings, e.g. "$\\\\frac{1}{2}$").`,
+    includeAnswers
+      ? `5. Include a concise, accurate "answer" field for every question so the teacher's Answer Key works automatically.`
+      : `5. Leave "answer" as an empty string "" unless explicitly printed in the photo.`,
+    `6. Assign sensible default "marks" (1 for MCQ/Fill/TF, 2-3 for Short, 4-5 for Long, or total pairs for Match).`,
+    `7. Return ONLY raw valid JSON (no markdown fences, no commentary outside JSON).`,
+    options.extraNotes?.trim() ? `8. Teacher Note: ${options.extraNotes.trim()}` : '',
+    ``,
+    `EXACT JSON SCHEMA:`,
+    `{`,
+    `  "sections": [`,
+    `    {`,
+    `      "title": "Multiple Choice Questions",`,
+    `      "instruction": "Tick the correct option.",`,
+    `      "wordBank": ["optional", "help", "words"],`,
+    `      "questions": [`,
+    `        {`,
+    `          "type": "mcq | fill | tf | match | short | long | assertion | passage",`,
+    `          "text": "Exact question text from the textbook",`,
+    `          "marks": 1,`,
+    `          "options": ["Option A", "Option B", "Option C", "Option D"],`,
+    `          "matchPairs": [{"left": "Item 1", "right": "Match 1"}],`,
+    `          "subParts": ["Sub-part 1", "Sub-part 2"],`,
+    `          "assertionText": "Only for assertion type",`,
+    `          "reasonText": "Only for assertion type",`,
+    `          "passageTitle": "Only for passage type",`,
+    `          "passageText": "Only for passage type",`,
+    `          "table": {"headers": ["Col 1"], "rows": [["Val 1"]], "spreadsheetMode": false},`,
+    `          "codeBlock": "Optional code/SQL snippet",`,
+    `          "answer": "Concise correct answer"`,
+    `        }`,
+    `      ]`,
+    `    }`,
+    `  ]`,
+    `}`,
+  ]
+    .filter((line) => line !== undefined)
+    .join('\n');
+}
+
+function normalizeQuestion(raw: any, idx: number): QuestionItem {
+  const rawType = String(raw?.type || 'short').toLowerCase().trim();
+  const type: QuestionType = VALID_TYPES.includes(rawType as QuestionType)
+    ? (rawType as QuestionType)
+    : raw?.options?.length
+    ? 'mcq'
+    : raw?.matchPairs?.length
+    ? 'match'
+    : 'short';
+
+  const defaultMarks =
+    type === 'mcq' || type === 'fill' || type === 'tf' || type === 'assertion'
+      ? 1
+      : type === 'match'
+      ? Math.max(2, Array.isArray(raw?.matchPairs) ? raw.matchPairs.length : 4)
+      : type === 'long'
+      ? 5
+      : 2;
+
+  const q: QuestionItem = {
+    id: `q-rev-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+    type,
+    text: String(raw?.text || raw?.question || '').trim(),
+    marks: Number(raw?.marks) > 0 ? Number(raw.marks) : defaultMarks,
+    answer: raw?.answer ? String(raw.answer) : '',
+  };
+
+  if (Array.isArray(raw?.options) && raw.options.length > 0) {
+    q.options = raw.options.map((o: any) => String(o));
+  }
+  if (Array.isArray(raw?.matchPairs) && raw.matchPairs.length > 0) {
+    q.matchPairs = raw.matchPairs.map((p: any) => ({
+      left: String(p?.left || ''),
+      right: String(p?.right || ''),
+    }));
+  }
+  if (Array.isArray(raw?.subParts) && raw.subParts.length > 0) {
+    q.subParts = raw.subParts.map((sp: any) => String(sp));
+  }
+  if (raw?.assertionText) q.assertionText = String(raw.assertionText);
+  if (raw?.reasonText) q.reasonText = String(raw.reasonText);
+  if (raw?.passageTitle) q.passageTitle = String(raw.passageTitle);
+  if (raw?.passageText) q.passageText = String(raw.passageText);
+  if (raw?.codeBlock) q.codeBlock = String(raw.codeBlock);
+  if (raw?.orText) q.orText = String(raw.orText);
+  if (raw?.orAnswer) q.orAnswer = String(raw.orAnswer);
+  if (raw?.table && (Array.isArray(raw.table.headers) || Array.isArray(raw.table.rows))) {
+    q.table = {
+      headers: Array.isArray(raw.table.headers) ? raw.table.headers.map(String) : [],
+      rows: Array.isArray(raw.table.rows)
+        ? raw.table.rows.map((r: any) => (Array.isArray(r) ? r.map(String) : []))
+        : [],
+      spreadsheetMode: Boolean(raw.table.spreadsheetMode),
+    };
+  }
+  if (raw?.numberGrid) q.numberGrid = raw.numberGrid;
+  if (raw?.graphGrid) q.graphGrid = raw.graphGrid;
+  if (raw?.figureBox) q.figureBox = raw.figureBox;
+  if (raw?.mathVisual) q.mathVisual = raw.mathVisual;
+
+  return q;
+}
+
+function tryParseJsonLoose(rawInput: string): any {
+  let cleaned = rawInput
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/,\s*([}\]])/g, '$1');
+
+  const firstBrace = cleaned.indexOf('{');
+  const firstBracket = cleaned.indexOf('[');
+  let start = -1;
+  let end = -1;
+
+  if (firstBracket !== -1 && (firstBrace === -1 || firstBracket < firstBrace)) {
+    start = firstBracket;
+    end = cleaned.lastIndexOf(']');
+  } else if (firstBrace !== -1) {
+    start = firstBrace;
+    end = cleaned.lastIndexOf('}');
+  }
+
+  if (start !== -1 && end > start) {
+    cleaned = cleaned.slice(start, end + 1);
+  }
+
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    // Auto-escape single LaTeX backslashes like \frac, \sqrt, \times
+    const repaired = cleaned.replace(/\\(?!["\\/bfnrtu])/g, '\\\\');
+    return JSON.parse(repaired);
+  }
+}
+
+export function parseChapterJsonToReviewPaper(
+  rawInput: string,
+  ctx: ChapterReviewContext,
+  baseMeta: PaperMeta,
+  baseLayout: LayoutSettings
+): { paper?: ExamPaper; count?: number; error?: string } {
+  if (!rawInput.trim()) {
+    return { error: 'Paste the JSON output from your AI app first.' };
+  }
+
+  let parsed: any;
+  try {
+    parsed = tryParseJsonLoose(rawInput);
+  } catch (err: any) {
+    return { error: `Invalid JSON: ${err?.message || 'Check that you copied the full JSON.'}` };
+  }
+
+  const sections: QuestionSection[] = [];
+  let totalCount = 0;
+
+  if (Array.isArray(parsed?.sections) && parsed.sections.length > 0) {
+    parsed.sections.forEach((sec: any, sIdx: number) => {
+      const rawQs = Array.isArray(sec?.questions) ? sec.questions : [];
+      if (rawQs.length === 0) return;
+      const questions = rawQs.map((q: any, qIdx: number) =>
+        normalizeQuestion(q, sIdx * 100 + qIdx)
+      );
+      totalCount += questions.length;
+      sections.push({
+        id: `sec-rev-${Date.now()}-${sIdx}`,
+        title: String(sec?.title || `Section ${String.fromCharCode(65 + sIdx)}`),
+        instruction: sec?.instruction ? String(sec.instruction) : '',
+        wordBank: Array.isArray(sec?.wordBank) && sec.wordBank.length > 0 ? sec.wordBank.map(String) : undefined,
+        questions,
+      });
+    });
+  } else {
+    const flatList = Array.isArray(parsed)
+      ? parsed
+      : Array.isArray(parsed?.questions)
+      ? parsed.questions
+      : [];
+
+    if (flatList.length === 0) {
+      return { error: 'No questions found in the pasted JSON.' };
+    }
+
+    const grouped = new Map<QuestionType, QuestionItem[]>();
+    flatList.forEach((rawQ: any, idx: number) => {
+      const q = normalizeQuestion(rawQ, idx);
+      totalCount += 1;
+      const list = grouped.get(q.type) || [];
+      list.push(q);
+      grouped.set(q.type, list);
+    });
+
+    let sIdx = 0;
+    grouped.forEach((qs, qType) => {
+      const labelObj = TYPE_SECTION_TITLES[qType] || { en: qType.toUpperCase(), hi: qType.toUpperCase() };
+      sections.push({
+        id: `sec-rev-${Date.now()}-${sIdx}`,
+        title: ctx.language === 'hi' ? labelObj.hi : labelObj.en,
+        instruction: '',
+        questions: qs,
+      });
+      sIdx += 1;
+    });
+  }
+
+  if (sections.length === 0 || totalCount === 0) {
+    return { error: 'No valid questions found in the JSON.' };
+  }
+
+  const totalMarks = sections.reduce(
+    (sum, s) => sum + s.questions.reduce((qs, q) => qs + (Number(q.marks) || 0), 0),
+    0
+  );
+
+  const paper: ExamPaper = {
+    id: `review-${Date.now()}`,
+    updatedAt: Date.now(),
+    reviewContext: ctx,
+    meta: {
+      ...baseMeta,
+      className: ctx.className,
+      subject: ctx.subject,
+      examName: ctx.chapter,
+      language: ctx.language,
+      maxMarks: totalMarks,
+      setCode: '',
+      instructions:
+        ctx.language === 'hi' ? [...INSTRUCTION_PRESETS.hi] : [...INSTRUCTION_PRESETS.en],
+    },
+    layout: {
+      ...baseLayout,
+      showAnswerKey: false,
+      twoUp: false,
+    },
+    sections,
+  };
+
+  return { paper, count: totalCount };
+}
+
+function makeDedupSignature(className: string, subject: string, chapter: string, text: string): string {
+  const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
+  return `${norm(className)}||${norm(subject)}||${norm(chapter)}||${norm(text)}`;
+}
+
+/**
+ * Upserts one or more questions into the Chapter Bank without creating duplicates.
+ * Preserves all attached B&W diagrams, 4:3 boxes, 10 SVG visuals, and MS Word sizing/wrapping!
+ */
+export function upsertQuestionsToChapterBank(
+  existingBank: BankQuestion[],
+  questions: QuestionItem[],
+  ctx: ChapterReviewContext
+): {
+  bank: BankQuestion[];
+  savedIdMap: Record<string, string>;
+  addedCount: number;
+  updatedCount: number;
+} {
+  const nextBank = [...existingBank];
+  const savedIdMap: Record<string, string> = {};
+  let addedCount = 0;
+  let updatedCount = 0;
+
+  const now = Date.now();
+
+  questions.forEach((q, idx) => {
+    const sig = makeDedupSignature(ctx.className, ctx.subject, ctx.chapter, q.text);
+    const existingIdx = nextBank.findIndex(
+      (entry) =>
+        (q.bankId && entry.id === q.bankId) ||
+        makeDedupSignature(
+          entry.className,
+          entry.subject,
+          entry.chapter || 'General',
+          entry.question.text
+        ) === sig
+    );
+
+    const clonedQ: QuestionItem = JSON.parse(JSON.stringify(q));
+
+    if (existingIdx >= 0) {
+      const existing = nextBank[existingIdx];
+      clonedQ.bankId = existing.id;
+      nextBank[existingIdx] = {
+        ...existing,
+        className: ctx.className,
+        subject: ctx.subject,
+        chapter: ctx.chapter,
+        language: ctx.language,
+        question: clonedQ,
+        savedAt: now,
+      };
+      savedIdMap[q.id] = existing.id;
+      updatedCount += 1;
+    } else {
+      const newBankId = `bq-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
+      clonedQ.bankId = newBankId;
+      nextBank.unshift({
+        id: newBankId,
+        className: ctx.className,
+        subject: ctx.subject,
+        chapter: ctx.chapter,
+        language: ctx.language,
+        question: clonedQ,
+        savedAt: now,
+      });
+      savedIdMap[q.id] = newBankId;
+      addedCount += 1;
+    }
+  });
+
+  saveQuestionBankAll(nextBank);
+  return { bank: nextBank, savedIdMap, addedCount, updatedCount };
+}
+
+export function getBankChapterSummaries(bank: BankQuestion[]): ChapterSummary[] {
+  const map = new Map<string, ChapterSummary>();
+
+  bank.forEach((entry) => {
+    const cls = entry.className || 'General';
+    const sub = entry.subject || 'General';
+    const ch = entry.chapter || 'General / Unsorted';
+    const key = `${cls}||${sub}||${ch}`;
+
+    let group = map.get(key);
+    if (!group) {
+      group = {
+        key,
+        className: cls,
+        subject: sub,
+        chapter: ch,
+        totalQuestions: 0,
+        byType: {},
+        items: [],
+      };
+      map.set(key, group);
+    }
+
+    group.items.push(entry);
+    group.totalQuestions += 1;
+    const t = entry.question.type;
+    group.byType[t] = (group.byType[t] || 0) + 1;
+  });
+
+  return Array.from(map.values()).sort((a, b) =>
+    `${a.className} ${a.subject} ${a.chapter}`.localeCompare(
+      `${b.className} ${b.subject} ${b.chapter}`,
+      undefined,
+      { numeric: true }
+    )
+  );
+}
+
+interface NativePrintJsonPlugin {
+  saveJsonToDownloads(options: {
+    fileName: string;
+    jsonContent: string;
+  }): Promise<{ savedPath: string }>;
+}
+
+const NativePrintJson = registerPlugin<NativePrintJsonPlugin>('NativePrint');
+
+const TYPE_ORDER: QuestionType[] = [
+  'mcq',
+  'fill',
+  'tf',
+  'match',
+  'assertion',
+  'short',
+  'long',
+  'passage',
+];
+
+function groupQuestionsIntoSections(
+  items: { q: QuestionItem; marksOverride?: number }[],
+  language: PaperMeta['language']
+): QuestionSection[] {
+  const byType = new Map<QuestionType, QuestionItem[]>();
+
+  items.forEach(({ q, marksOverride }, idx) => {
+    const cloned: QuestionItem = JSON.parse(JSON.stringify(q));
+    cloned.id = `q-gen-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
+    if (marksOverride !== undefined && marksOverride > 0) {
+      cloned.marks = marksOverride;
+    }
+    const list = byType.get(cloned.type) || [];
+    list.push(cloned);
+    byType.set(cloned.type, list);
+  });
+
+  const sections: QuestionSection[] = [];
+  let secLetterIdx = 0;
+
+  TYPE_ORDER.forEach((t) => {
+    const qs = byType.get(t);
+    if (!qs || qs.length === 0) return;
+    const letter = String.fromCharCode(65 + secLetterIdx);
+    const titleObj = TYPE_SECTION_TITLES[t];
+    sections.push({
+      id: `sec-gen-${Date.now()}-${secLetterIdx}`,
+      title:
+        language === 'hi'
+          ? `खण्ड ${letter} — ${titleObj.hi}`
+          : `Section ${letter} — ${titleObj.en}`,
+      instruction: '',
+      questions: qs,
+    });
+    secLetterIdx += 1;
+  });
+
+  return sections;
+}
+
+/**
+ * Re-opens a saved chapter from Book Bank inside A4 Chapter Review Mode.
+ */
+export function buildReviewPaperFromChapterSummary(
+  summary: ChapterSummary,
+  baseMeta: PaperMeta,
+  baseLayout: LayoutSettings
+): ExamPaper {
+  const lang = summary.items[0]?.language || baseMeta.language || 'en';
+  const grouped = new Map<QuestionType, QuestionItem[]>();
+
+  summary.items.forEach((entry) => {
+    const cloned: QuestionItem = JSON.parse(JSON.stringify(entry.question));
+    cloned.bankId = entry.id;
+    const list = grouped.get(cloned.type) || [];
+    list.push(cloned);
+    grouped.set(cloned.type, list);
+  });
+
+  const sections: QuestionSection[] = [];
+  let sIdx = 0;
+  TYPE_ORDER.forEach((t) => {
+    const qs = grouped.get(t);
+    if (!qs || qs.length === 0) return;
+    const lbl = TYPE_SECTION_TITLES[t];
+    sections.push({
+      id: `sec-edit-${Date.now()}-${sIdx}`,
+      title: lang === 'hi' ? lbl.hi : lbl.en,
+      instruction: '',
+      questions: qs,
+    });
+    sIdx += 1;
+  });
+
+  const totalMarks = summary.items.reduce(
+    (sum, it) => sum + (Number(it.question.marks) || 0),
+    0
+  );
+
+  return {
+    id: `review-${Date.now()}`,
+    updatedAt: Date.now(),
+    reviewContext: {
+      className: summary.className,
+      subject: summary.subject,
+      chapter: summary.chapter,
+      language: lang,
+    },
+    meta: {
+      ...baseMeta,
+      className: summary.className,
+      subject: summary.subject,
+      examName: summary.chapter,
+      language: lang,
+      maxMarks: totalMarks,
+      setCode: '',
+      instructions:
+        lang === 'hi' ? [...INSTRUCTION_PRESETS.hi] : [...INSTRUCTION_PRESETS.en],
+    },
+    layout: {
+      ...baseLayout,
+      showAnswerKey: false,
+      twoUp: false,
+    },
+    sections,
+  };
+}
+
+/**
+ * Smart Offline Auto-Generator:
+ * Picks questions matching each blueprint row across selected chapters,
+ * prioritizing least-recently-used questions while keeping variety randomized.
+ */
+export function generateAutoPaperFromBank(
+  selectedChapters: ChapterSummary[],
+  blueprint: BlueprintRow[],
+  baseMeta: PaperMeta,
+  baseLayout: LayoutSettings,
+  overrides?: { maxMarks?: number; time?: string; readingTimeNote?: boolean }
+): {
+  paper?: ExamPaper;
+  usedBankIds: string[];
+  shortfallNotes: string[];
+  error?: string;
+} {
+  const pool = selectedChapters.flatMap((ch) => ch.items);
+  if (pool.length === 0) {
+    return { usedBankIds: [], shortfallNotes: [], error: 'No questions in selected chapters.' };
+  }
+
+  const pickedIds = new Set<string>();
+  const pickedItems: { q: QuestionItem; marksOverride?: number }[] = [];
+  const shortfallNotes: string[] = [];
+
+  blueprint.forEach((row) => {
+    const needed = Math.max(0, Math.round(row.count));
+    if (needed === 0) return;
+
+    const candidates = pool
+      .filter((entry) => entry.question.type === row.type && !pickedIds.has(entry.id))
+      .map((entry) => ({
+        entry,
+        // Sort primarily by least recently used (0 first), with random jitter inside equal buckets
+        score: (entry.lastUsedAt || 0) + Math.random() * 1000 * 60 * 60,
+      }))
+      .sort((a, b) => a.score - b.score);
+
+    const chosen = candidates.slice(0, needed);
+    chosen.forEach(({ entry }) => {
+      pickedIds.add(entry.id);
+      const qCopy: QuestionItem = JSON.parse(JSON.stringify(entry.question));
+      qCopy.bankId = entry.id;
+      pickedItems.push({ q: qCopy, marksOverride: row.marksEach });
+    });
+
+    if (chosen.length < needed) {
+      shortfallNotes.push(`${row.label}: picked ${chosen.length}/${needed}`);
+    }
+  });
+
+  if (pickedItems.length === 0) {
+    return {
+      usedBankIds: [],
+      shortfallNotes,
+      error: 'None of the selected chapters have questions matching your blueprint types.',
+    };
+  }
+
+  const primary = selectedChapters[0];
+  const lang = primary.items[0]?.language || baseMeta.language || 'en';
+  const sections = groupQuestionsIntoSections(pickedItems, lang);
+  const computedMarks = sections.reduce(
+    (sum, s) => sum + s.questions.reduce((qs, q) => qs + (Number(q.marks) || 0), 0),
+    0
+  );
+
+  const paper: ExamPaper = {
+    id: `paper-bank-${Date.now()}`,
+    updatedAt: Date.now(),
+    meta: {
+      ...baseMeta,
+      className: primary.className,
+      subject: primary.subject,
+      language: lang,
+      maxMarks: overrides?.maxMarks || computedMarks,
+      time: overrides?.time || baseMeta.time,
+      readingTimeNote:
+        overrides?.readingTimeNote !== undefined
+          ? overrides.readingTimeNote
+          : baseMeta.readingTimeNote,
+      setCode: '',
+      instructions:
+        lang === 'hi' ? [...INSTRUCTION_PRESETS.hi] : [...INSTRUCTION_PRESETS.en],
+    },
+    layout: {
+      ...baseLayout,
+      showAnswerKey: false,
+    },
+    sections,
+  };
+
+  return {
+    paper,
+    usedBankIds: Array.from(pickedIds),
+    shortfallNotes,
+  };
+}
+
+/**
+ * Manual Checkbox Picker Paper Builder.
+ */
+export function buildPaperFromSelectedBankItems(
+  selectedEntries: BankQuestion[],
+  baseMeta: PaperMeta,
+  baseLayout: LayoutSettings
+): { paper?: ExamPaper; usedBankIds: string[]; error?: string } {
+  if (selectedEntries.length === 0) {
+    return { usedBankIds: [], error: 'Select at least 1 question first.' };
+  }
+
+  const first = selectedEntries[0];
+  const lang = first.language || baseMeta.language || 'en';
+  const sections = groupQuestionsIntoSections(
+    selectedEntries.map((entry) => {
+      const qCopy: QuestionItem = JSON.parse(JSON.stringify(entry.question));
+      qCopy.bankId = entry.id;
+      return { q: qCopy };
+    }),
+    lang
+  );
+
+  const computedMarks = sections.reduce(
+    (sum, s) => sum + s.questions.reduce((qs, q) => qs + (Number(q.marks) || 0), 0),
+    0
+  );
+
+  const paper: ExamPaper = {
+    id: `paper-pick-${Date.now()}`,
+    updatedAt: Date.now(),
+    meta: {
+      ...baseMeta,
+      className: first.className || baseMeta.className,
+      subject: first.subject || baseMeta.subject,
+      language: lang,
+      maxMarks: computedMarks,
+      setCode: '',
+      instructions:
+        lang === 'hi' ? [...INSTRUCTION_PRESETS.hi] : [...INSTRUCTION_PRESETS.en],
+    },
+    layout: {
+      ...baseLayout,
+      showAnswerKey: false,
+    },
+    sections,
+  };
+
+  return {
+    paper,
+    usedBankIds: selectedEntries.map((e) => e.id),
+  };
+}
+
+export function markBankQuestionsUsed(
+  bank: BankQuestion[],
+  usedIds: string[]
+): BankQuestion[] {
+  if (usedIds.length === 0) return bank;
+  const set = new Set(usedIds);
+  const now = Date.now();
+  const next = bank.map((entry) =>
+    set.has(entry.id) ? { ...entry, lastUsedAt: now } : entry
+  );
+  return saveQuestionBankAll(next);
+}
+
+/**
+ * Exports a single Chapter or multiple Chapters as a shareable .json pack to Downloads/.
+ */
+export async function exportChapterPackToDownloads(
+  items: BankQuestion[],
+  packLabel: string
+): Promise<{ savedPath: string }> {
+  const safeName =
+    packLabel.replace(/[^a-zA-Z0-9_\- ]/g, '').replace(/\s+/g, '_').trim() ||
+    'AltumPaper_ChapterPack';
+  const fileName = `${safeName}_Pack.json`;
+  const payload = JSON.stringify(
+    {
+      app: 'AltumPaper',
+      type: 'chapter-pack',
+      version: 6,
+      exportedAt: new Date().toISOString(),
+      packLabel,
+      items,
+    },
+    null,
+    2
+  );
+
+  if (!Capacitor.isNativePlatform()) {
+    const blob = new Blob([payload], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    a.click();
+    URL.revokeObjectURL(url);
+    return { savedPath: fileName };
+  }
+
+  const res = await NativePrintJson.saveJsonToDownloads({
+    fileName,
+    jsonContent: payload,
+  });
+  return { savedPath: res.savedPath || `Downloads/${fileName}` };
+}
+
+/**
+ * Imports a shared Chapter Pack .json with automatic duplicate protection.
+ */
+export function importChapterPackFromJSON(
+  rawJson: string,
+  existingBank: BankQuestion[]
+): { bank?: BankQuestion[]; added: number; updated: number; error?: string } {
+  try {
+    const parsed = JSON.parse(rawJson);
+    const incoming: BankQuestion[] = Array.isArray(parsed?.items)
+      ? parsed.items
+      : Array.isArray(parsed?.questionBank)
+      ? parsed.questionBank
+      : [];
+
+    if (incoming.length === 0) {
+      return { added: 0, updated: 0, error: 'No chapter questions found in this file.' };
+    }
+
+    let currentBank = [...existingBank];
+    let totalAdded = 0;
+    let totalUpdated = 0;
+
+    // Group incoming by ChapterReviewContext for clean dedup upserts
+    const groups = new Map<string, { ctx: ChapterReviewContext; qs: QuestionItem[] }>();
+    incoming.forEach((entry) => {
+      const ctx: ChapterReviewContext = {
+        className: entry.className || 'Class 7',
+        subject: entry.subject || 'Science',
+        chapter: entry.chapter || 'Imported Chapter',
+        language: entry.language || 'en',
+      };
+      const k = `${ctx.className}||${ctx.subject}||${ctx.chapter}`;
+      if (!groups.has(k)) groups.set(k, { ctx, qs: [] });
+      if (entry.question) {
+        const qClone: QuestionItem = JSON.parse(JSON.stringify(entry.question));
+        delete qClone.bankId;
+        groups.get(k)!.qs.push(qClone);
+      }
+    });
+
+    groups.forEach(({ ctx, qs }) => {
+      const res = upsertQuestionsToChapterBank(currentBank, qs, ctx);
+      currentBank = res.bank;
+      totalAdded += res.addedCount;
+      totalUpdated += res.updatedCount;
+    });
+
+    return { bank: currentBank, added: totalAdded, updated: totalUpdated };
+  } catch (err: any) {
+    return { added: 0, updated: 0, error: `Invalid pack file: ${err?.message || 'Try again'}` };
+  }
+}

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import {
+  BookOpen,
   Download,
   FileJson,
   FileText,
@@ -10,8 +11,10 @@ import {
   Sliders,
 } from 'lucide-react';
 import { AboutUpdateModal } from './components/AboutUpdateModal';
+import { BookBankScreen } from './components/BookBankScreen';
 import { BrandFooter } from './components/BrandFooter';
 import { DiagramStudioModal } from './components/DiagramStudioModal';
+import { DigitizeChapterModal } from './components/DigitizeChapterModal';
 import { ImportModal } from './components/ImportModal';
 import { PreviewStudio } from './components/PreviewStudio';
 import { PromptBridgeModal } from './components/PromptBridgeModal';
@@ -20,6 +23,13 @@ import { SetupScreen } from './components/SetupScreen';
 import { SplashScreen } from './components/SplashScreen';
 import { VaultScreen } from './components/VaultScreen';
 import { DEFAULT_BLUEPRINT, DEFAULT_LAYOUT, createDemoPaper } from './lib/presets';
+import {
+  getBankChapterSummaries,
+  importChapterPackFromJSON,
+  markBankQuestionsUsed,
+  upsertQuestionsToChapterBank,
+} from './lib/chapterBank';
+import type { ChapterSummary } from './lib/chapterBank';
 import { buildAIPrompt } from './lib/promptGenerator';
 import { generateShuffledSet } from './lib/shuffler';
 import {
@@ -36,6 +46,7 @@ import {
   saveCustomPresets,
   saveMultiplePapersToVault,
   savePaperToVault,
+  saveQuestionBankAll,
   saveQuestionToBank,
   saveSchools,
 } from './lib/storage';
@@ -53,7 +64,7 @@ import type {
 import { checkForAppUpdate } from './lib/updater';
 import type { UpdateInfo } from './lib/updater';
 
-type Tab = 'setup' | 'studio' | 'vault';
+type Tab = 'setup' | 'bank' | 'studio' | 'vault';
 
 function normalizePaper(p: ExamPaper): ExamPaper {
   return {
@@ -90,10 +101,13 @@ export default function App() {
 
   const [showPromptModal, setShowPromptModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
+  const [showDigitizeModal, setShowDigitizeModal] = useState(false);
+  const previousExamPaperRef = useRef<ExamPaper | null>(null);
   const [showAboutModal, setShowAboutModal] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [setupSheetOpen, setSetupSheetOpen] = useState(false);
   const [studioSheetOpen, setStudioSheetOpen] = useState(false);
+  const [bankSheetOpen, setBankSheetOpen] = useState(false);
 
   const [editingTarget, setEditingTarget] = useState<{
     sectionId: string;
@@ -112,15 +126,18 @@ export default function App() {
   const anyModalOpen =
     showPromptModal ||
     showImportModal ||
+    showDigitizeModal ||
     showAboutModal ||
     setupSheetOpen ||
     studioSheetOpen ||
+    bankSheetOpen ||
     Boolean(editingTarget) ||
     Boolean(diagramTarget);
 
   const fullModalOpen =
     showPromptModal ||
     showImportModal ||
+    showDigitizeModal ||
     showAboutModal ||
     setupSheetOpen ||
     Boolean(editingTarget) ||
@@ -181,6 +198,7 @@ export default function App() {
   }, [toast]);
 
   useEffect(() => {
+    if (paper.reviewContext) return;
     const timer = setTimeout(() => {
       const updated = savePaperToVault(paper);
       setVault(updated);
@@ -201,6 +219,10 @@ export default function App() {
       }
       if (editingTarget) {
         setEditingTarget(null);
+        return;
+      }
+      if (showDigitizeModal) {
+        setShowDigitizeModal(false);
         return;
       }
       if (showImportModal) {
@@ -227,7 +249,7 @@ export default function App() {
     return () => {
       listenerPromise.then((h) => h.remove());
     };
-  }, [showAboutModal, diagramTarget, editingTarget, showImportModal, showPromptModal, activeTab]);
+  }, [showAboutModal, diagramTarget, editingTarget, showDigitizeModal, showImportModal, showPromptModal, activeTab]);
 
   const handleUpdateSchools = (next: SchoolPreset[]) => {
     setSchools(next);
@@ -243,6 +265,11 @@ export default function App() {
     setCustomPresets(next);
     saveCustomPresets(next);
   };
+
+  const bankStats = useMemo(() => {
+    const summaries = getBankChapterSummaries(questionBank);
+    return { chapters: summaries.length, questions: questionBank.length };
+  }, [questionBank]);
 
   const generatedPrompt = useMemo(
     () => buildAIPrompt(paper.meta, promptConfig),
@@ -309,6 +336,164 @@ export default function App() {
     const next = saveQuestionToBank(q, paper.meta.className, paper.meta.subject);
     setQuestionBank(next);
     showToast(`Saved to Question Bank (${paper.meta.subject})`);
+  };
+
+  const handleStartChapterReview = (reviewPaper: ExamPaper, count: number) => {
+    if (!paper.reviewContext) {
+      previousExamPaperRef.current = paper;
+    }
+    loadPaperClean(reviewPaper);
+    setActiveTab('studio');
+    showToast(`Loaded ${count} Q(s) in A4 Review — edit, add figures & save to Bank!`);
+  };
+
+  const handleSaveSingleToChapter = (secId: string, q: QuestionItem) => {
+    if (!paper.reviewContext) return;
+    const res = upsertQuestionsToChapterBank(questionBank, [q], paper.reviewContext);
+    setQuestionBank(res.bank);
+    const assignedId = res.savedIdMap[q.id];
+    if (assignedId) {
+      setPaper((prev) => ({
+        ...prev,
+        sections: prev.sections.map((sec) =>
+          sec.id === secId
+            ? {
+                ...sec,
+                questions: sec.questions.map((item) =>
+                  item.id === q.id ? { ...item, bankId: assignedId } : item
+                ),
+              }
+            : sec
+        ),
+      }));
+    }
+    showToast(
+      res.updatedCount > 0
+        ? `Updated question in ${paper.reviewContext.chapter}`
+        : `Saved question to ${paper.reviewContext.chapter}`
+    );
+  };
+
+  const handleSaveAllToChapter = () => {
+    if (!paper.reviewContext) return;
+    const allQs = paper.sections.flatMap((s) => s.questions);
+    if (allQs.length === 0) {
+      showToast('No questions to save');
+      return;
+    }
+    const res = upsertQuestionsToChapterBank(questionBank, allQs, paper.reviewContext);
+    setQuestionBank(res.bank);
+    setPaper((prev) => ({
+      ...prev,
+      sections: prev.sections.map((sec) => ({
+        ...sec,
+        questions: sec.questions.map((item) =>
+          res.savedIdMap[item.id] ? { ...item, bankId: res.savedIdMap[item.id] } : item
+        ),
+      })),
+    }));
+    showToast(
+      `Banked ${res.addedCount} new & updated ${res.updatedCount} in ${paper.reviewContext.chapter}!`
+    );
+  };
+
+  const handleExitChapterReview = () => {
+    const restore =
+      previousExamPaperRef.current ||
+      (vault.length > 0 ? vault[0] : createDemoPaper());
+    previousExamPaperRef.current = null;
+    loadPaperClean(restore);
+    showToast('Exited Chapter Review Mode');
+  };
+
+  const handleBuildPaperFromBank = (
+    generatedPaper: ExamPaper,
+    usedBankIds: string[],
+    note?: string
+  ) => {
+    const updatedBank = markBankQuestionsUsed(questionBank, usedBankIds);
+    setQuestionBank(updatedBank);
+    previousExamPaperRef.current = null;
+    loadPaperClean(generatedPaper);
+    setActiveTab('studio');
+    showToast(note || 'Paper generated from Book Bank!');
+  };
+
+  const handleDeleteChapter = (summary: ChapterSummary) => {
+    const removeIds = new Set(summary.items.map((i) => i.id));
+    const next = saveQuestionBankAll(questionBank.filter((q) => !removeIds.has(q.id)));
+    setQuestionBank(next);
+    showToast(`Removed ${summary.chapter} from Book Bank`);
+  };
+
+  const handleSwapQuestionFromBank = (secId: string, currentQ: QuestionItem) => {
+    const existingBankIds = new Set<string>();
+    const existingTexts = new Set<string>();
+    paper.sections.forEach((s) =>
+      s.questions.forEach((q) => {
+        if (q.bankId) existingBankIds.add(q.bankId);
+        existingTexts.add(q.text.trim().toLowerCase());
+      })
+    );
+
+    const eligible = questionBank.filter(
+      (entry) =>
+        entry.question.type === currentQ.type &&
+        !existingBankIds.has(entry.id) &&
+        !existingTexts.has((entry.question.text || '').trim().toLowerCase())
+    );
+
+    if (eligible.length === 0) {
+      showToast(`No other unused ${currentQ.type.toUpperCase()} questions in Book Bank to swap.`);
+      return;
+    }
+
+    const sameSub = eligible.filter(
+      (e) =>
+        e.subject.toLowerCase() === paper.meta.subject.toLowerCase() &&
+        e.className.toLowerCase() === paper.meta.className.toLowerCase()
+    );
+    const pool = sameSub.length > 0 ? sameSub : eligible;
+
+    const ranked = pool
+      .map((entry) => ({
+        entry,
+        score: (entry.lastUsedAt || 0) + Math.random() * 1000 * 60 * 60,
+      }))
+      .sort((x, y) => x.score - y.score);
+
+    const picked = ranked[0].entry;
+    const replacementQ: QuestionItem = {
+      ...JSON.parse(JSON.stringify(picked.question)),
+      id: 'q-swap-' + Date.now(),
+      bankId: picked.id,
+      marks: currentQ.marks || picked.question.marks,
+    };
+
+    updatePaper((prev) => ({
+      ...prev,
+      sections: prev.sections.map((sec) =>
+        sec.id === secId
+          ? {
+              ...sec,
+              questions: sec.questions.map((q) => (q.id === currentQ.id ? replacementQ : q)),
+            }
+          : sec
+      ),
+    }));
+
+    setQuestionBank(markBankQuestionsUsed(questionBank, [picked.id]));
+    showToast(`Swapped from ${picked.chapter || picked.subject} (Undo available)`);
+  };
+
+  const handleImportChapterPack = (rawJson: string) => {
+    const res = importChapterPackFromJSON(rawJson, questionBank);
+    if (res.error || !res.bank) {
+      showToast(res.error || 'Could not import chapter pack.');
+      return;
+    }
+    setQuestionBank(res.bank);
+    showToast(`Imported ${res.added} new & updated ${res.updated} question(s)!`);
   };
 
   const handleBatchSaveSets = (shuffleOptions: boolean) => {
@@ -450,14 +635,24 @@ export default function App() {
             </div>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setShowImportModal(true)}
-            className="btn-bouncy shrink-0 px-3.5 py-1.5 rounded-full bg-gradient-to-r from-pink-500 to-amber-500 text-white text-xs font-extrabold shadow-sm flex items-center gap-1"
-          >
-            <FileJson className="w-3.5 h-3.5" />
-            Paste JSON
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowDigitizeModal(true)}
+              className="btn-bouncy px-3 py-1.5 rounded-full bg-gradient-to-r from-emerald-500 to-sky-500 text-white text-xs font-extrabold shadow-sm flex items-center gap-1"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              Digitize
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowImportModal(true)}
+              className="btn-bouncy px-3 py-1.5 rounded-full bg-gradient-to-r from-pink-500 to-amber-500 text-white text-xs font-extrabold shadow-sm flex items-center gap-1"
+            >
+              <FileJson className="w-3.5 h-3.5" />
+              JSON
+            </button>
+          </div>
         </div>
       </header>
 
@@ -504,8 +699,35 @@ export default function App() {
               onOpenPrompt={() => setShowPromptModal(true)}
               onOpenImport={() => setShowImportModal(true)}
               onOpenPreview={() => setActiveTab('studio')}
+              bankStats={bankStats}
+              onOpenDigitize={() => setShowDigitizeModal(true)}
+              onOpenBank={() => setActiveTab('bank')}
             />
             <div className="-mt-24 pb-28">
+              <BrandFooter
+                onOpenAbout={() => setShowAboutModal(true)}
+                hasUpdate={updateInfo?.hasUpdate}
+              />
+            </div>
+          </>
+        )}
+
+        {activeTab === 'bank' && (
+          <>
+            <BookBankScreen
+              questionBank={questionBank}
+              customPresets={customPresets}
+              defaultMeta={paper.meta}
+              defaultLayout={paper.layout}
+              onOpenDigitize={() => setShowDigitizeModal(true)}
+              onEditChapterInA4={handleStartChapterReview}
+              onBuildPaperFromBank={handleBuildPaperFromBank}
+              onDeleteChapter={handleDeleteChapter}
+              onImportChapterPack={handleImportChapterPack}
+              onSheetToggle={setBankSheetOpen}
+              onToast={showToast}
+            />
+            <div className="-mt-28 pb-28">
               <BrandFooter
                 onOpenAbout={() => setShowAboutModal(true)}
                 hasUpdate={updateInfo?.hasUpdate}
@@ -531,6 +753,10 @@ export default function App() {
               onUndo={handleUndo}
               onRedo={handleRedo}
               onSaveToBank={handleSaveToBank}
+              onSwapFromBank={handleSwapQuestionFromBank}
+              onSaveQuestionToChapter={handleSaveSingleToChapter}
+              onSaveAllToChapter={handleSaveAllToChapter}
+              onExitChapterReview={handleExitChapterReview}
               onBatchSaveSets={handleBatchSaveSets}
               onToast={showToast}
             />
@@ -571,6 +797,7 @@ export default function App() {
               onDeleteBankQuestion={handleDeleteBankQuestion}
               onBackupVault={handleBackupVault}
               onRestoreVault={handleRestoreVault}
+              onOpenBookBank={() => setActiveTab('bank')}
             />
             <div className="-mt-24 pb-28">
               <BrandFooter
@@ -588,11 +815,12 @@ export default function App() {
           anyModalOpen ? 'translate-y-24 opacity-0' : 'translate-y-0 opacity-100'
         }`}
       >
-        <div className="max-w-xs mx-auto glass-pill rounded-full p-1.5 grid grid-cols-3 gap-1 pointer-events-auto shadow-xl shadow-slate-900/10">
+        <div className="max-w-sm mx-auto glass-pill rounded-full p-1.5 grid grid-cols-4 gap-1 pointer-events-auto shadow-xl shadow-slate-900/10">
           {(
             [
               { id: 'setup', label: 'Home', icon: Sliders },
-              { id: 'studio', label: 'A4 Studio', icon: FileText },
+              { id: 'bank', label: 'Bank', icon: BookOpen },
+              { id: 'studio', label: 'Studio', icon: FileText },
               { id: 'vault', label: 'Vault', icon: FolderOpen },
             ] as const
           ).map((tab) => {
@@ -603,7 +831,7 @@ export default function App() {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`btn-bouncy py-2.5 rounded-full text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors ${
+                className={`btn-bouncy py-2.5 rounded-full text-[11px] font-extrabold flex items-center justify-center gap-1 transition-colors ${
                   active
                     ? 'bg-slate-900 text-white shadow-md'
                     : 'text-slate-600 hover:text-slate-900'
@@ -631,6 +859,15 @@ export default function App() {
         onClose={() => setShowPromptModal(false)}
         promptText={generatedPrompt}
         onProceedToImport={() => setShowImportModal(true)}
+        onToast={showToast}
+      />
+
+      <DigitizeChapterModal
+        isOpen={showDigitizeModal}
+        defaultMeta={paper.meta}
+        defaultLayout={paper.layout}
+        onClose={() => setShowDigitizeModal(false)}
+        onStartChapterReview={handleStartChapterReview}
         onToast={showToast}
       />
 
