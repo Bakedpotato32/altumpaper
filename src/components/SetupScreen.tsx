@@ -120,6 +120,16 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
 
   // Explicit active preset state so tapping again cleanly unselects it
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
+  const [prePresetSnapshot, setPrePresetSnapshot] = useState<{
+    maxMarks: number;
+    time: string;
+    readingTimeNote?: boolean;
+    mode: PromptConfig['mode'];
+    blueprint: BlueprintRow[];
+    headerStyle?: HeaderStyle;
+    worksheetMode?: boolean;
+    worksheetLineStyle?: WorksheetLineStyle;
+  } | null>(null);
 
   const [newSchoolName, setNewSchoolName] = useState('');
   const [newSchoolAddr, setNewSchoolAddr] = useState('');
@@ -174,11 +184,48 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
     });
   };
 
+  const restorePrePreset = () => {
+    if (prePresetSnapshot) {
+      onChangeMeta({
+        ...meta,
+        maxMarks: prePresetSnapshot.maxMarks,
+        time: prePresetSnapshot.time,
+        readingTimeNote: prePresetSnapshot.readingTimeNote,
+      });
+      onChangeLayout({
+        headerStyle: prePresetSnapshot.headerStyle,
+        worksheetMode: prePresetSnapshot.worksheetMode,
+        worksheetLineStyle: prePresetSnapshot.worksheetLineStyle,
+      });
+      onChangePromptConfig({
+        ...promptConfig,
+        mode: prePresetSnapshot.mode,
+        blueprint: JSON.parse(JSON.stringify(prePresetSnapshot.blueprint)),
+      });
+      setPrePresetSnapshot(null);
+    }
+    setActivePresetId(null);
+  };
+
   const toggleBoardPreset = (preset: BoardPreset) => {
-    // Tap again to cleanly unselect the preset
+    // Tap again to unselect AND restore previous Marks, Time, Mode, Blueprint & Layout
     if (activePresetId === preset.id) {
-      setActivePresetId(null);
+      restorePrePreset();
       return;
+    }
+
+    // Snapshot user's normal settings only when entering preset mode from unselected state
+    if (!activePresetId) {
+      setPrePresetSnapshot({
+        maxMarks: meta.maxMarks,
+        time: meta.time,
+        readingTimeNote: meta.readingTimeNote,
+        mode: promptConfig.mode,
+        blueprint: JSON.parse(JSON.stringify(promptConfig.blueprint)),
+        headerStyle: layout?.headerStyle,
+        worksheetMode: layout?.worksheetMode,
+        worksheetLineStyle: layout?.worksheetLineStyle,
+      });
     }
 
     setActivePresetId(preset.id);
@@ -260,7 +307,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
   const handleDeleteCustomPreset = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     onUpdateCustomPresets(customPresets.filter((p) => p.id !== id));
-    if (activePresetId === id) setActivePresetId(null);
+    if (activePresetId === id) restorePrePreset();
   };
 
   const handleAddSchool = () => {

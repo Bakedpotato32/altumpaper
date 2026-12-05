@@ -673,18 +673,27 @@ export default function App() {
         onSave={handleSaveDiagram}
       />
 
-      {/* Centered Floating Glass Toast (Tap to Dismiss) */}
-      {toast && (
-        <div className="no-print fixed top-4 inset-x-3 z-[95] flex justify-center pointer-events-none">
-          <button
-            type="button"
-            onClick={() => setToast(null)}
-            className="pointer-events-auto max-w-md px-4 py-2.5 rounded-2xl bg-slate-900/92 backdrop-blur-md text-white text-xs font-bold shadow-2xl border border-white/15 animate-sheet-up text-center break-words leading-snug"
-          >
-            {toast}
-          </button>
-        </div>
-      )}
+      {/* High-Contrast Liquid-Glass Toast Pill (Tap to Dismiss) */}
+      {toast && (() => {
+        const lower = toast.toLowerCase();
+        const isErr = lower.includes('fail') || lower.includes('error') || lower.includes('deleted') || lower.includes('removed');
+        const isOk = lower.includes('saved') || lower.includes('restored') || lower.includes('synced') || lower.includes('applied') || lower.includes('attached');
+        const dotCls = isErr ? 'bg-rose-500' : isOk ? 'bg-emerald-500' : 'bg-sky-500';
+        const ringCls = isErr ? 'border-rose-200' : isOk ? 'border-emerald-200' : 'border-sky-200';
+        return (
+          <div className="no-print fixed top-4 inset-x-3 z-[95] flex justify-center pointer-events-none">
+            <button
+              type="button"
+              onClick={() => setToast(null)}
+              className={`pointer-events-auto max-w-md px-4 py-2.5 rounded-full bg-white/95 backdrop-blur-xl text-slate-900 text-xs font-extrabold shadow-xl shadow-slate-900/15 border ${ringCls} animate-sheet-up flex items-center gap-2.5 text-left break-words leading-snug`}
+            >
+              <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${dotCls}`} />
+              <span className="flex-1">{toast}</span>
+              <span className="text-slate-400 text-sm leading-none pl-1 shrink-0">×</span>
+            </button>
+          </div>
+        );
+      })()}
     </div>
   );
 }
