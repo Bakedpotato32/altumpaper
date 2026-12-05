@@ -1,4 +1,11 @@
-import { BlueprintRow, ExamPaper, LayoutSettings, PaperMeta, SchoolPreset } from './types';
+import {
+  BlueprintRow,
+  BlueprintTemplate,
+  ExamPaper,
+  LayoutSettings,
+  PaperMeta,
+  SchoolPreset,
+} from './types';
 
 export const DEFAULT_SCHOOLS: SchoolPreset[] = [
   {
@@ -61,8 +68,13 @@ export const DEFAULT_LAYOUT: LayoutSettings = {
   fontFamily: 'sans',
   headerStyle: 'classic',
   worksheetMode: false,
+  worksheetLineStyle: 'single',
   worksheetShortLines: 3,
   worksheetLongLines: 6,
+  showOmrStrip: false,
+  showBlueprintSummary: false,
+  showWatermark: false,
+  showFooter: true,
   showBorder: true,
   showMarksBadge: true,
   compactHeader: false,
@@ -74,6 +86,40 @@ export const DEFAULT_BLUEPRINT: BlueprintRow[] = [
   { id: 'bp-2', type: 'fill', label: 'Fill in the Blanks', count: 4, marksEach: 1 },
   { id: 'bp-3', type: 'short', label: 'Short Answer Questions', count: 4, marksEach: 2 },
   { id: 'bp-4', type: 'long', label: 'Long Answer Questions', count: 1, marksEach: 3 },
+];
+
+export const DEFAULT_BLUEPRINT_TEMPLATES: BlueprintTemplate[] = [
+  {
+    id: 'tpl-ut20',
+    name: '20m Unit Test',
+    rows: [
+      { id: 't1-1', type: 'mcq', label: 'MCQ', count: 5, marksEach: 1 },
+      { id: 't1-2', type: 'fill', label: 'Fill Blanks', count: 4, marksEach: 1 },
+      { id: 't1-3', type: 'short', label: 'Short Answer', count: 4, marksEach: 2 },
+      { id: 't1-4', type: 'long', label: 'Long Answer', count: 1, marksEach: 3 },
+    ],
+  },
+  {
+    id: 'tpl-it50',
+    name: '50m CBSE IT 402',
+    rows: [
+      { id: 't2-1', type: 'mcq', label: 'MCQ (Objective)', count: 24, marksEach: 1 },
+      { id: 't2-2', type: 'short', label: 'Short Answer (2m)', count: 7, marksEach: 2 },
+      { id: 't2-3', type: 'long', label: 'Long / Case Study (4m)', count: 3, marksEach: 4 },
+    ],
+  },
+  {
+    id: 'tpl-hy80',
+    name: '80m Half-Yearly',
+    rows: [
+      { id: 't3-1', type: 'mcq', label: 'MCQ', count: 16, marksEach: 1 },
+      { id: 't3-2', type: 'assertion', label: 'Assertion–Reason', count: 4, marksEach: 1 },
+      { id: 't3-3', type: 'short', label: 'Short Answer (2m)', count: 6, marksEach: 2 },
+      { id: 't3-4', type: 'short', label: 'Short Answer (3m)', count: 7, marksEach: 3 },
+      { id: 't3-5', type: 'passage', label: 'Case Study / Passage', count: 3, marksEach: 4 },
+      { id: 't3-6', type: 'long', label: 'Long Answer (5m)', count: 3, marksEach: 5 },
+    ],
+  },
 ];
 
 export const DEFAULT_META: PaperMeta = {

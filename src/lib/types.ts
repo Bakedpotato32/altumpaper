@@ -11,6 +11,7 @@ export type QuestionType =
   | 'assertion';
 export type HeaderStyle = 'classic' | 'cbse' | 'compact';
 export type SetCode = '' | 'A' | 'B' | 'C' | 'D';
+export type WorksheetLineStyle = 'single' | 'fourLine';
 
 export interface SchoolPreset {
   id: string;
@@ -27,6 +28,12 @@ export interface BlueprintRow {
   label: string;
   count: number;
   marksEach: number;
+}
+
+export interface BlueprintTemplate {
+  id: string;
+  name: string;
+  rows: BlueprintRow[];
 }
 
 export interface PaperMeta {
@@ -51,6 +58,23 @@ export interface MatchPair {
   right: string;
 }
 
+export interface DataTable {
+  headers: string[];
+  rows: string[][];
+  spreadsheetMode?: boolean;
+}
+
+export interface NumberGrid {
+  items: string[];
+  cols: number;
+}
+
+export interface GraphGrid {
+  rows: number;
+  cols: number;
+  showAxes?: boolean;
+}
+
 export interface QuestionItem {
   id: string;
   type: QuestionType;
@@ -71,6 +95,10 @@ export interface QuestionItem {
   assertionText?: string;
   reasonText?: string;
   showAssertionOptions?: boolean;
+  table?: DataTable;
+  codeBlock?: string;
+  numberGrid?: NumberGrid;
+  graphGrid?: GraphGrid;
 }
 
 export interface BankQuestion {
@@ -87,6 +115,7 @@ export interface QuestionSection {
   instruction?: string;
   attemptAny?: number;
   pageBreakBefore?: boolean;
+  wordBank?: string[];
   questions: QuestionItem[];
 }
 
@@ -100,8 +129,11 @@ export interface LayoutSettings {
   fontFamily: 'sans' | 'serif';
   headerStyle?: HeaderStyle;
   worksheetMode?: boolean;
+  worksheetLineStyle?: WorksheetLineStyle;
   worksheetShortLines?: number;
   worksheetLongLines?: number;
+  showOmrStrip?: boolean;
+  showBlueprintSummary?: boolean;
   showWatermark?: boolean;
   showFooter?: boolean;
   showBorder: boolean;

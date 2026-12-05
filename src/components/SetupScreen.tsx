@@ -20,6 +20,7 @@ import {
 import { EXAM_PRESETS, INSTRUCTION_PRESETS } from '../lib/presets';
 import {
   BlueprintRow,
+  BlueprintTemplate,
   Language,
   PaperMeta,
   PromptConfig,
@@ -34,6 +35,8 @@ interface SetupScreenProps {
   onChangeMeta: (meta: PaperMeta) => void;
   promptConfig: PromptConfig;
   onChangePromptConfig: (cfg: PromptConfig) => void;
+  blueprints: BlueprintTemplate[];
+  onUpdateBlueprints: (templates: BlueprintTemplate[]) => void;
   onOpenPrompt: () => void;
   onOpenImport: () => void;
   onOpenPreview: () => void;
@@ -46,6 +49,8 @@ const QTYPE_OPTIONS: { value: QuestionType; label: string }[] = [
   { value: 'match', label: 'Match' },
   { value: 'short', label: 'Short Answer' },
   { value: 'long', label: 'Long Answer' },
+  { value: 'assertion', label: 'Assertion–Reason' },
+  { value: 'passage', label: 'Passage / Case Study' },
 ];
 
 export const SetupScreen: React.FC<SetupScreenProps> = ({
@@ -55,6 +60,8 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
   onChangeMeta,
   promptConfig,
   onChangePromptConfig,
+  blueprints,
+  onUpdateBlueprints,
   onOpenPrompt,
   onOpenImport,
   onOpenPreview,
@@ -65,6 +72,9 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
   const [newSchoolAddr, setNewSchoolAddr] = useState('');
   const [newSchoolTag, setNewSchoolTag] = useState('');
   const [newSchoolLang, setNewSchoolLang] = useState<Language>('en');
+
+  const [showSaveBp, setShowSaveBp] = useState(false);
+  const [newBpName, setNewBpName] = useState('');
 
   const blueprintTotal = promptConfig.blueprint.reduce(
     (sum, r) => sum + Math.max(0, r.count) * Math.max(0, r.marksEach),
@@ -168,6 +178,28 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
     });
   };
 
+  const applyBlueprintTemplate = (tpl: BlueprintTemplate) => {
+    const clonedRows = tpl.rows.map((r, i) => ({
+      ...r,
+      id: `bp-${Date.now()}-${i}`,
+    }));
+    onChangePromptConfig({ ...promptConfig, blueprint: clonedRows });
+    const sum = clonedRows.reduce((acc, r) => acc + r.count * r.marksEach, 0);
+    if (sum > 0) onChangeMeta({ ...meta, maxMarks: sum });
+  };
+
+  const saveCurrentBlueprint = () => {
+    if (!newBpName.trim()) return;
+    const nextTpl: BlueprintTemplate = {
+      id: 'tpl-' + Date.now(),
+      name: newBpName.trim(),
+      rows: JSON.parse(JSON.stringify(promptConfig.blueprint)),
+    };
+    onUpdateBlueprints([...blueprints, nextTpl]);
+    setNewBpName('');
+    setShowSaveBp(false);
+  };
+
   const langLabel =
     meta.language === 'hi' ? 'हिन्दी' : meta.language === 'bilingual' ? 'Bilingual' : 'English';
 
@@ -216,7 +248,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
         </button>
       </div>
 
-      {/* 2. Active Paper Hero Card (Tap to Edit in iOS Sheet) */}
+      {/* 2. Active Paper Hero Card */}
       <section
         onClick={() => setShowHeaderSheet(true)}
         className="btn-bouncy liquid-surface rounded-[28px] p-4 cursor-pointer relative overflow-hidden"
@@ -248,7 +280,6 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
           </div>
         </div>
 
-        {/* Bottom quick stats row */}
         <div className="mt-3.5 pt-3 border-t border-slate-200/60 flex items-center justify-between text-xs">
           <div className="flex items-center gap-3 text-slate-600 font-semibold">
             <span className="flex items-center gap-1">
@@ -266,13 +297,11 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
         </div>
       </section>
 
-      {/* 3. Source Mode Selector (Handwritten vs Textbook) */}
+      {/* 3. Source Mode Selector */}
       <section className="liquid-surface rounded-[28px] p-4 space-y-3.5">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="text-sm font-extrabold text-slate-800">Source Material</h3>
-            <p className="text-[11px] text-slate-500">Choose what photos you will attach in AI</p>
-          </div>
+        <div>
+          <h3 className="text-sm font-extrabold text-slate-800">Source Material</h3>
+          <p className="text-[11px] text-slate-500">Choose what photos you will attach in AI</p>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5">
@@ -333,7 +362,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
           </button>
         </div>
 
-        {/* Textbook Blueprint Builder */}
+        {/* Textbook Blueprint Builder + Saved Templates */}
         {promptConfig.mode === 'textbook' && (
           <div className="space-y-3 pt-3 border-t border-slate-200/60 animate-slide-up">
             <input
@@ -345,6 +374,60 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
               placeholder="Chapters scope (e.g. Lesson 4 to Lesson 8)"
               className="glass-input w-full rounded-2xl px-3.5 py-2.5 text-xs font-medium"
             />
+
+            {/* Saved Blueprint Templates */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold text-slate-500">Saved Blueprints</span>
+                <button
+                  type="button"
+                  onClick={() => setShowSaveBp(!showSaveBp)}
+                  className="text-[11px] font-bold text-sky-600"
+                >
+                  {showSaveBp ? 'Cancel' : '+ Save Current'}
+                </button>
+              </div>
+              <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+                {blueprints.map((tpl) => (
+                  <div
+                    key={tpl.id}
+                    onClick={() => applyBlueprintTemplate(tpl)}
+                    className="btn-bouncy shrink-0 cursor-pointer px-3 py-1.5 rounded-full bg-white border border-slate-200 text-[11px] font-bold text-slate-700 flex items-center gap-1.5"
+                  >
+                    <span>{tpl.name}</span>
+                    {blueprints.length > 1 && (
+                      <span
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onUpdateBlueprints(blueprints.filter((b) => b.id !== tpl.id));
+                        }}
+                        className="text-slate-400 hover:text-rose-500"
+                      >
+                        ×
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+              {showSaveBp && (
+                <div className="flex gap-1.5 pt-1">
+                  <input
+                    type="text"
+                    value={newBpName}
+                    onChange={(e) => setNewBpName(e.target.value)}
+                    placeholder="Template name (e.g. 40m Science)"
+                    className="glass-input flex-1 rounded-xl px-3 py-1.5 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={saveCurrentBlueprint}
+                    className="btn-bouncy px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold"
+                  >
+                    Save
+                  </button>
+                </div>
+              )}
+            </div>
 
             <div className="space-y-2">
               <div className="flex items-center justify-between">
@@ -509,7 +592,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
         </div>
       </div>
 
-      {/* ===== iOS Bottom Sheet: Edit Paper Header Details ===== */}
+      {/* iOS Bottom Sheet: Edit Paper Header Details */}
       {showHeaderSheet && (
         <div
           onClick={() => setShowHeaderSheet(false)}
@@ -535,7 +618,6 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
               </button>
             </div>
 
-            {/* B&W Logo uploader */}
             <div className="flex items-center justify-between p-2.5 rounded-2xl bg-white/85 border border-slate-200/70">
               <div className="flex items-center gap-2.5">
                 {meta.logoBase64 ? (
@@ -683,7 +765,6 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                 </div>
               </div>
 
-              {/* Language & Instruction Presets */}
               <div className="space-y-1.5 pt-1">
                 <label className="text-[11px] font-bold text-slate-500 ml-1 flex items-center gap-1">
                   <Languages className="w-3.5 h-3.5 text-pink-500" /> Language &amp; Instructions
@@ -733,7 +814,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
         </div>
       )}
 
-      {/* ===== iOS Bottom Sheet: Add School Preset ===== */}
+      {/* iOS Bottom Sheet: Add School Preset */}
       {showAddSchool && (
         <div
           onClick={() => setShowAddSchool(false)}

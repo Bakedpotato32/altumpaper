@@ -27,7 +27,7 @@ export function buildAIPrompt(meta: PaperMeta, config: PromptConfig): string {
     config.mode === 'handwritten'
       ? `TASK MODE: HANDWRITTEN QUESTION PAPER TRANSCRIPTION
 - I have attached photo(s) of a handwritten/raw question paper.
-- Transcribe EVERY question, section, OR/अथवा internal choice, "Attempt any X" rule, sub-part, MCQ option, match pair, passage, assertion-reason, and mark EXACTLY as written.
+- Transcribe EVERY question, section, Word Bank / Help Box, Data Table, Code/SQL snippet, Missing-Number Grid, OR/अथवा internal choice, "Attempt any X" rule, sub-part, MCQ option, match pair, passage, assertion-reason, and mark EXACTLY as written.
 - Fix only obvious spelling/punctuation slips without changing the meaning or difficulty.
 - If a question refers to a diagram/figure on the sheet, keep the question text clean (I will crop and attach the diagram inside my app).
 - Ensure total marks match ${meta.maxMarks} (or the exact sum written on the sheet).`
@@ -63,11 +63,14 @@ STRICT FORMATTING RULES:
 4. Supported question "type" values ONLY: "mcq", "fill", "tf", "match", "short", "long", "passage", "assertion".
    - For "mcq": include "options": ["Option 1", "Option 2", "Option 3", "Option 4"] (do NOT prefix with A/B/C/D).
    - For "match": include "matchPairs": [{"left": "Item 1", "right": "Match 1"}, ...].
-   - For "fill": use _______ (7 underscores) for blanks.
-   - For "passage" (Unseen Passage / Case Study): put the passage heading in "passageTitle", the reading/case text in "passageText", and the linked questions in "subParts": ["Question 1...", "Question 2..."].
-   - For "assertion" (CBSE Assertion-Reason): put Assertion in "assertionText" and Reason in "reasonText". Leave "options" omitted so the app auto-fills the standard 4 CBSE options.
-   - For Internal Choice (OR / अथवा): put the alternate question in "orText" (and optional "orAnswer") on the SAME question object so marks are NOT double-counted.
+   - For "fill": use _______ (7 underscores) for blanks. If the section has a Word Bank / Help Box, add "wordBank": ["word1", "word2", ...] on the section object.
+   - For "passage" (Unseen Passage / Case Study): put heading in "passageTitle", reading/case text in "passageText", and linked questions in "subParts".
+   - For "assertion" (CBSE Assertion-Reason): put Assertion in "assertionText" and Reason in "reasonText".
+   - For Internal Choice (OR / अथवा): put the alternate question in "orText" (and optional "orAnswer") on the SAME question object.
    - For "Attempt any X" sections: add "attemptAny": X on the section object.
+   - For Data Tables / Spreadsheet tables inside any question: add "table": { "headers": ["Col 1", "Col 2"], "rows": [["val1", "val2"]], "spreadsheetMode": false } (set "spreadsheetMode": true for Excel/LibreOffice Calc questions).
+   - For SQL, HTML, Python, or Calc formula snippets: add "codeBlock": "SELECT * FROM Students;".
+   - For Primary Missing-Number / Counting Grids: add "numberGrid": { "items": ["11", "", "13", "", "15"], "cols": 5 } (use "" for empty boxes students fill in).
 5. OUTPUT ONLY RAW VALID JSON. Do NOT include any explanation, greeting, or text before or after the JSON block.
 
 REQUIRED JSON SCHEMA:
@@ -77,6 +80,7 @@ REQUIRED JSON SCHEMA:
     {
       "title": "Section A — Objective Questions",
       "instruction": "Choose the correct option.",
+      "wordBank": [],
       "attemptAny": 0,
       "questions": [
         {
@@ -87,29 +91,11 @@ REQUIRED JSON SCHEMA:
           "answer": "Opt 1"
         },
         {
-          "type": "assertion",
-          "text": "Select the correct option:",
-          "assertionText": "Assertion statement here",
-          "reasonText": "Reason statement here",
-          "marks": 1,
-          "answer": "(a) Both A and R are true, and R is the correct explanation of A."
-        },
-        {
-          "type": "passage",
-          "text": "Read the passage carefully and answer the questions below:",
-          "passageTitle": "Case Study / Unseen Passage",
-          "passageText": "Full paragraph text goes here...",
-          "subParts": ["Sub-question 1?", "Sub-question 2?"],
-          "marks": 4,
-          "answer": "(i) Ans 1; (ii) Ans 2"
-        },
-        {
-          "type": "long",
-          "text": "Main question text",
-          "orText": "Optional OR / अथवा alternate question",
-          "marks": 5,
-          "answer": "Main answer",
-          "orAnswer": "Alternate answer"
+          "type": "short",
+          "text": "Fill in the missing numbers:",
+          "marks": 2,
+          "numberGrid": { "items": ["21", "", "23", "", "25"], "cols": 5 },
+          "answer": "22, 24"
         }
       ]
     }

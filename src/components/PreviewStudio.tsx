@@ -3,14 +3,18 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  Bookmark,
   Check,
   CheckCircle2,
+  CircleDot,
   Columns2,
   Download,
   Edit3,
   FilePlus2,
+  FileSpreadsheet,
   Image as ImageIcon,
   KeyRound,
+  ListOrdered,
   Loader2,
   Maximize2,
   PenLine,
@@ -18,27 +22,35 @@ import {
   Printer,
   Redo2,
   Scissors,
+  ShieldCheck,
   Shuffle,
   SlidersHorizontal,
+  Tag,
   Trash2,
+  Type,
   Undo2,
   X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 import { exportSheetToPDF } from '../lib/pdfExport';
+import { runPreflightCheck } from '../lib/preflight';
 import { ASSERTION_OPTIONS_EN, ASSERTION_OPTIONS_HI } from '../lib/presets';
 import { generateShuffledSet } from '../lib/shuffler';
 import { calculatePaperMarks, calculateSectionMarks, triggerPrintPDF } from '../lib/storage';
 import {
   ExamPaper,
+  GraphGrid,
   HeaderStyle,
   LayoutSettings,
   QuestionItem,
   QuestionSection,
   SetCode,
+  WorksheetLineStyle,
 } from '../lib/types';
 import { MathText } from './MathText';
+import { PreflightModal } from './PreflightModal';
+import { ReorderSheetModal } from './ReorderSheetModal';
 
 interface PreviewStudioProps {
   paper: ExamPaper;
@@ -50,6 +62,8 @@ interface PreviewStudioProps {
   canRedo: boolean;
   onUndo: () => void;
   onRedo: () => void;
+  onSaveToBank: (question: QuestionItem) => void;
+  onBatchSaveSets: (shuffleOptions: boolean) => void;
   onToast: (msg: string) => void;
 }
 
@@ -66,10 +80,20 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   canRedo,
   onUndo,
   onRedo,
+  onSaveToBank,
+  onBatchSaveSets,
   onToast,
 }) => {
   const [showLayoutSheet, setShowLayoutSheet] = useState(false);
+  const [showPreflight, setShowPreflight] = useState(false);
+  const [showReorder, setShowReorder] = useState(false);
+  const [wordBankEditor, setWordBankEditor] = useState<{
+    secId: string;
+    secTitle: string;
+    rawWords: string;
+  } | null>(null);
   const [selectedQ, setSelectedQ] = useState<{ secId: string; qId: string } | null>(null);
+  const [inlineEditQId, setInlineEditQId] = useState<string | null>(null);
   const [shuffleMcqOpts, setShuffleMcqOpts] = useState(true);
   const [isExporting, setIsExporting] = useState(false);
   const [fitScale, setFitScale] = useState(0.45);
@@ -84,6 +108,9 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   const isHi = meta.language === 'hi';
   const headerStyle: HeaderStyle = layout.headerStyle || 'classic';
   const isWorksheet = Boolean(layout.worksheetMode);
+  const lineStyle: WorksheetLineStyle = layout.worksheetLineStyle || 'single';
+  const showOmrStrip = Boolean(layout.showOmrStrip);
+  const showBlueprintSummary = Boolean(layout.showBlueprintSummary);
   const showWatermark = Boolean(layout.showWatermark);
   const showFooter = layout.showFooter !== false;
   const shortLines = layout.worksheetShortLines ?? 3;
@@ -91,10 +118,13 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   const effectiveScale = Math.min(1.4, fitScale * zoomMul);
   const hasManualBreak = paper.sections.some((s) => s.pageBreakBefore);
   const overflowsPage1 = !layout.twoUp && (sheetHeight > A4_HEIGHT_PX + 10 || hasManualBreak);
+  const preflightIssues = runPreflightCheck(paper);
 
   useEffect(() => {
-    onSheetToggle?.(showLayoutSheet);
-  }, [showLayoutSheet, onSheetToggle]);
+    onSheetToggle?.(
+      showLayoutSheet || Boolean(wordBankEditor) || showPreflight || showReorder
+    );
+  }, [showLayoutSheet, wordBankEditor, showPreflight, showReorder, onSheetToggle]);
 
   useEffect(() => {
     const updateScale = () => {
@@ -138,6 +168,50 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
       ...paper,
       sections: paper.sections.map((s) => (s.id === secId ? { ...s, instruction } : s)),
     });
+  };
+
+  const updateQuestionInline = (
+    secId: string,
+    qId: string,
+    patch: Partial<QuestionItem>
+  ) => {
+    onChangePaper({
+      ...paper,
+      sections: paper.sections.map((sec) =>
+        sec.id === secId
+          ? {
+              ...sec,
+              questions: sec.questions.map((q) => (q.id === qId ? { ...q, ...patch } : q)),
+            }
+          : sec
+      ),
+    });
+  };
+
+  const openWordBankSheet = (sec: QuestionSection) => {
+    setWordBankEditor({
+      secId: sec.id,
+      secTitle: sec.title,
+      rawWords: (sec.wordBank || []).join(', '),
+    });
+  };
+
+  const saveWordBank = () => {
+    if (!wordBankEditor) return;
+    const words = wordBankEditor.rawWords
+      .split(/[,|\n]/)
+      .map((w) => w.trim())
+      .filter(Boolean);
+    onChangePaper({
+      ...paper,
+      sections: paper.sections.map((s) =>
+        s.id === wordBankEditor.secId
+          ? { ...s, wordBank: words.length > 0 ? words : undefined }
+          : s
+      ),
+    });
+    setWordBankEditor(null);
+    onToast(words.length > 0 ? `Saved Word Bank (${words.length} words)` : 'Word Bank removed');
   };
 
   const toggleSectionBreak = (sec: QuestionSection) => {
@@ -210,7 +284,8 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
       .filter((sec) => sec.questions.length > 0 || paper.sections.length === 1);
     onChangePaper({ ...paper, sections });
     setSelectedQ(null);
-    onToast('Question removed (tap Undo to restore)');
+    setInlineEditQId(null);
+    onToast('Question deleted (tap Undo to restore)');
   };
 
   const addQuestionToSection = (secId: string) => {
@@ -286,6 +361,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   const handleExportPDF = async () => {
     if (!sheetRef.current || isExporting) return;
     setSelectedQ(null);
+    setInlineEditQId(null);
     setIsExporting(true);
     onToast('Generating A4 PDF file...');
 
@@ -301,6 +377,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
 
   const handleDirectPrint = async () => {
     setSelectedQ(null);
+    setInlineEditQId(null);
     setShowLayoutSheet(false);
     try {
       await triggerPrintPDF(getFileBaseName(), false);
@@ -331,6 +408,19 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
       })()
     : null;
 
+  const omrQuestionNumbers: number[] = [];
+  if (showOmrStrip) {
+    let qCounter = 0;
+    paper.sections.forEach((sec) => {
+      sec.questions.forEach((q) => {
+        qCounter += 1;
+        if (q.type === 'mcq' || q.type === 'assertion') {
+          omrQuestionNumbers.push(qCounter);
+        }
+      });
+    });
+  }
+
   const renderSetBadge = () =>
     meta.setCode ? (
       <span className="px-2 py-0.5 border-[1.2pt] border-black font-extrabold uppercase text-[9pt] shrink-0">
@@ -338,17 +428,91 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
       </span>
     ) : null;
 
-  const renderWritingLines = (count: number) => (
-    <div className="mt-1.5 mb-1 space-y-0">
-      {Array.from({ length: count }).map((_, idx) => (
-        <div
-          key={idx}
-          className="w-full border-b-[0.75pt] border-black"
-          style={{ height: `${Math.max(18, Math.round(layout.fontSize * 2.15))}px` }}
-        />
-      ))}
-    </div>
-  );
+  const renderWritingLines = (count: number) => {
+    if (lineStyle === 'fourLine') {
+      return (
+        <div className="mt-2 mb-1.5 space-y-2.5">
+          {Array.from({ length: count }).map((_, idx) => (
+            <div key={idx} className="w-full">
+              <div className="w-full border-t-[0.75pt] border-black" />
+              <div className="w-full border-t-[0.65pt] border-dashed border-black mt-[6px]" />
+              <div className="w-full border-t-[0.65pt] border-dashed border-black mt-[7px]" />
+              <div className="w-full border-t-[0.75pt] border-black mt-[6px]" />
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    return (
+      <div className="mt-1.5 mb-1 space-y-0">
+        {Array.from({ length: count }).map((_, idx) => (
+          <div
+            key={idx}
+            className="w-full border-b-[0.75pt] border-black"
+            style={{ height: `${Math.max(18, Math.round(layout.fontSize * 2.15))}px` }}
+          />
+        ))}
+      </div>
+    );
+  };
+
+  const renderGraphSvg = (grid: GraphGrid) => {
+    const cell = 18;
+    const width = grid.cols * cell;
+    const height = grid.rows * cell;
+    const midX = Math.floor(grid.cols / 2) * cell;
+    const midY = Math.floor(grid.rows / 2) * cell;
+
+    return (
+      <div className="my-2 flex justify-center">
+        <svg
+          width={width}
+          height={height}
+          viewBox={`0 0 ${width} ${height}`}
+          className="max-w-full border border-black bg-white"
+        >
+          {Array.from({ length: grid.cols + 1 }).map((_, c) => (
+            <line
+              key={`v-${c}`}
+              x1={c * cell}
+              y1={0}
+              x2={c * cell}
+              y2={height}
+              stroke="#000000"
+              strokeWidth={grid.showAxes && c * cell === midX ? 1.5 : 0.45}
+              strokeOpacity={grid.showAxes && c * cell === midX ? 1 : 0.45}
+            />
+          ))}
+          {Array.from({ length: grid.rows + 1 }).map((_, r) => (
+            <line
+              key={`h-${r}`}
+              x1={0}
+              y1={r * cell}
+              x2={width}
+              y2={r * cell}
+              stroke="#000000"
+              strokeWidth={grid.showAxes && r * cell === midY ? 1.5 : 0.45}
+              strokeOpacity={grid.showAxes && r * cell === midY ? 1 : 0.45}
+            />
+          ))}
+          {grid.showAxes && (
+            <>
+              <text x={width - 11} y={midY - 4} fontSize="9" fontWeight="700" fill="#000">
+                X
+              </text>
+              <text x={midX + 4} y={10} fontSize="9" fontWeight="700" fill="#000">
+                Y
+              </text>
+              <text x={midX + 3} y={midY + 11} fontSize="8" fontWeight="700" fill="#000">
+                O
+              </text>
+            </>
+          )}
+        </svg>
+      </div>
+    );
+  };
 
   const renderStudentStrip = () => {
     if (!isWorksheet || layout.showAnswerKey || headerStyle === 'cbse') return null;
@@ -546,7 +710,6 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
           layout.showBorder ? 'border-[1.4pt] border-black p-[4mm]' : ''
         }`}
       >
-        {/* Subtle Diagonal Monochrome School Watermark */}
         {showWatermark && (
           <div className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-hidden z-0">
             <div
@@ -618,6 +781,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                   sec.attemptAny! > 0 &&
                   sec.attemptAny! < sec.questions.length;
                 const secMarks = calculateSectionMarks(sec);
+                const hasWordBank = Boolean(sec.wordBank && sec.wordBank.length > 0);
 
                 return (
                   <div
@@ -625,7 +789,6 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                     data-page-break={sec.pageBreakBefore && secIdx > 0 ? 'true' : undefined}
                     className={`mb-2.5 ${sec.pageBreakBefore && secIdx > 0 ? 'break-before-page' : ''}`}
                   >
-                    {/* Visual screen-only Page Break banner */}
                     {!isDuplicate && sec.pageBreakBefore && secIdx > 0 && (
                       <div className="no-print flex items-center gap-2 my-2">
                         <div className="flex-1 border-t-2 border-dashed border-sky-500" />
@@ -679,6 +842,18 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
 
                       {!isDuplicate && (
                         <div className="no-print flex items-center gap-1 opacity-75 hover:opacity-100 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => openWordBankSheet(sec)}
+                            className={`px-1.5 py-0.5 rounded text-[8pt] font-bold ${
+                              hasWordBank
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
+                            title="Add or edit Section Word Bank / Help Box"
+                          >
+                            {hasWordBank ? 'Box ✓' : '+Box'}
+                          </button>
                           {secIdx > 0 && !layout.twoUp && (
                             <button
                               type="button"
@@ -725,6 +900,23 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                       )}
                     </div>
 
+                    {hasWordBank && (
+                      <div
+                        onClick={() => !isDuplicate && openWordBankSheet(sec)}
+                        className={`border border-black px-2.5 py-1.5 mb-2 text-center ${
+                          !isDuplicate ? 'cursor-pointer hover:bg-slate-50' : ''
+                        }`}
+                        style={{ fontSize: `${Math.max(8.5, layout.fontSize - 0.5)}pt` }}
+                      >
+                        <span className="font-bold uppercase mr-2">
+                          {isHi ? 'संकेत बॉक्स:' : 'Help Box:'}
+                        </span>
+                        <span className="font-semibold">
+                          {sec.wordBank!.join('   |   ')}
+                        </span>
+                      </div>
+                    )}
+
                     <div className="space-y-2">
                       {sec.questions.map((q) => {
                         globalQNum += 1;
@@ -732,6 +924,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                           !isDuplicate &&
                           selectedQ?.secId === sec.id &&
                           selectedQ?.qId === q.id;
+                        const isInlineEditing = !isDuplicate && inlineEditQId === q.id;
                         const alignClass =
                           q.diagramAlign === 'left'
                             ? 'justify-start'
@@ -755,56 +948,310 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                             onClick={(e) => {
                               if (isDuplicate) return;
                               e.stopPropagation();
+                              if (isInlineEditing) return;
                               setSelectedQ(isSelected ? null : { secId: sec.id, qId: q.id });
                             }}
-                            className={`q-block rounded transition-all ${
+                            onDoubleClick={(e) => {
+                              if (isDuplicate) return;
+                              e.stopPropagation();
+                              setSelectedQ({ secId: sec.id, qId: q.id });
+                              setInlineEditQId(q.id);
+                            }}
+                            className={`q-block relative rounded transition-all ${
                               !isDuplicate ? 'cursor-pointer' : ''
                             } ${
-                              isSelected ? 'ring-2 ring-sky-500 bg-sky-50/70 px-1 py-0.5' : ''
+                              isInlineEditing
+                                ? 'ring-2 ring-emerald-500 bg-emerald-50/40 px-1.5 py-1'
+                                : isSelected
+                                ? 'ring-2 ring-sky-500 bg-sky-50/70 px-1.5 py-1'
+                                : ''
                             }`}
                           >
+                            {/* Quick On-Paper Delete Button when selected (Never prints) */}
+                            {isSelected && !isDuplicate && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  deleteQuestion(sec.id, q.id);
+                                }}
+                                title="Delete this question"
+                                className="no-print absolute -top-2.5 -right-2 z-20 px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[8pt] font-bold flex items-center gap-0.5 shadow"
+                              >
+                                <Trash2 className="w-2.5 h-2.5" /> Delete
+                              </button>
+                            )}
+
                             <div className="flex items-start gap-1.5">
                               <span className="font-bold shrink-0">Q{globalQNum}.</span>
                               <div className="flex-1 min-w-0">
-                                {q.text && (
-                                  <div>
-                                    <MathText text={q.text} />
-                                    {q.type === 'tf' && (
-                                      <span className="font-bold ml-2">[ True / False ]</span>
-                                    )}
-                                  </div>
-                                )}
+                                {/* Live Inline Text Editing OR Rendered MathText */}
+                                {isInlineEditing ? (
+                                  <div
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="space-y-1.5"
+                                  >
+                                    <textarea
+                                      autoFocus
+                                      rows={Math.max(2, Math.ceil((q.text || '').length / 65))}
+                                      value={q.text}
+                                      onChange={(e) =>
+                                        updateQuestionInline(sec.id, q.id, {
+                                          text: e.target.value,
+                                        })
+                                      }
+                                      className="w-full bg-white border border-emerald-500 rounded px-1.5 py-1 text-black focus:outline-none"
+                                      style={{ fontSize: `${layout.fontSize}pt` }}
+                                    />
 
-                                {q.type === 'passage' && q.passageText && (
-                                  <div className="border border-black p-2 my-1.5">
-                                    {q.passageTitle && (
-                                      <div className="font-bold underline mb-0.5">
-                                        {q.passageTitle}
+                                    {q.type === 'assertion' && (
+                                      <div className="space-y-1 pl-1">
+                                        <input
+                                          type="text"
+                                          value={q.assertionText || ''}
+                                          onChange={(e) =>
+                                            updateQuestionInline(sec.id, q.id, {
+                                              assertionText: e.target.value,
+                                            })
+                                          }
+                                          placeholder="Assertion (A)"
+                                          className="w-full bg-white border border-sky-400 rounded px-1.5 py-0.5"
+                                        />
+                                        <input
+                                          type="text"
+                                          value={q.reasonText || ''}
+                                          onChange={(e) =>
+                                            updateQuestionInline(sec.id, q.id, {
+                                              reasonText: e.target.value,
+                                            })
+                                          }
+                                          placeholder="Reason (R)"
+                                          className="w-full bg-white border border-sky-400 rounded px-1.5 py-0.5"
+                                        />
                                       </div>
                                     )}
-                                    <div className="text-justify">
-                                      <MathText text={q.passageText} />
-                                    </div>
-                                  </div>
-                                )}
 
-                                {q.type === 'assertion' && (
-                                  <div className="mt-1 space-y-0.5 pl-1">
-                                    <div>
-                                      <span className="font-bold">
-                                        {isHi ? 'अभिकथन (A): ' : 'Assertion (A): '}
-                                      </span>
-                                      <MathText text={q.assertionText || ''} />
-                                    </div>
-                                    <div>
-                                      <span className="font-bold">
-                                        {isHi ? 'कारण (R): ' : 'Reason (R): '}
-                                      </span>
-                                      <MathText text={q.reasonText || ''} />
-                                    </div>
-                                    {q.showAssertionOptions !== false && (
-                                      <div className="grid grid-cols-1 gap-y-0.5 mt-1 pl-1">
-                                        {arOptions.map((opt, oIdx) => (
+                                    {q.type === 'mcq' && q.options && (
+                                      <div className={`grid ${mcqGridClass} gap-1.5 pl-1`}>
+                                        {q.options.map((opt, oIdx) => (
+                                          <div key={oIdx} className="flex items-center gap-1">
+                                            <span className="font-semibold shrink-0">
+                                              ({String.fromCharCode(97 + oIdx)})
+                                            </span>
+                                            <input
+                                              type="text"
+                                              value={opt}
+                                              onChange={(e) => {
+                                                const nextOpts = [...(q.options || [])];
+                                                nextOpts[oIdx] = e.target.value;
+                                                updateQuestionInline(sec.id, q.id, {
+                                                  options: nextOpts,
+                                                });
+                                              }}
+                                              className="w-full bg-white border border-sky-400 rounded px-1 py-0.5"
+                                            />
+                                          </div>
+                                        ))}
+                                      </div>
+                                    )}
+
+                                    {hasSubParts && (
+                                      <div className="space-y-1 pl-3">
+                                        {q.subParts!.map((sp, sIdx) => (
+                                          <div key={sIdx} className="flex items-center gap-1">
+                                            <span className="font-semibold shrink-0">
+                                              ({String.fromCharCode(105 + sIdx)})
+                                            </span>
+                                            <input
+                                              type="text"
+                                              value={sp}
+                                              onChange={(e) => {
+                                                const nextSubs = [...(q.subParts || [])];
+                                                nextSubs[sIdx] = e.target.value;
+                                                updateQuestionInline(sec.id, q.id, {
+                                                  subParts: nextSubs,
+                                                });
+                                              }}
+                                              className="w-full bg-white border border-sky-400 rounded px-1 py-0.5"
+                                            />
+                                          </div>
+                                        ))}
+                                      </div>
+                                    )}
+
+                                    {q.orText !== undefined && (
+                                      <div className="space-y-0.5">
+                                        <div className="text-center font-bold">
+                                          — {isHi ? 'अथवा' : 'OR'} —
+                                        </div>
+                                        <input
+                                          type="text"
+                                          value={q.orText}
+                                          onChange={(e) =>
+                                            updateQuestionInline(sec.id, q.id, {
+                                              orText: e.target.value,
+                                            })
+                                          }
+                                          className="w-full bg-white border border-pink-400 rounded px-1.5 py-0.5"
+                                        />
+                                      </div>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <>
+                                    {q.text && (
+                                      <div>
+                                        <MathText text={q.text} />
+                                        {q.type === 'tf' && (
+                                          <span className="font-bold ml-2">[ True / False ]</span>
+                                        )}
+                                      </div>
+                                    )}
+
+                                    {q.type === 'passage' && q.passageText && (
+                                      <div className="border border-black p-2 my-1.5">
+                                        {q.passageTitle && (
+                                          <div className="font-bold underline mb-0.5">
+                                            {q.passageTitle}
+                                          </div>
+                                        )}
+                                        <div className="text-justify">
+                                          <MathText text={q.passageText} />
+                                        </div>
+                                      </div>
+                                    )}
+
+                                    {q.type === 'assertion' && (
+                                      <div className="mt-1 space-y-0.5 pl-1">
+                                        <div>
+                                          <span className="font-bold">
+                                            {isHi ? 'अभिकथन (A): ' : 'Assertion (A): '}
+                                          </span>
+                                          <MathText text={q.assertionText || ''} />
+                                        </div>
+                                        <div>
+                                          <span className="font-bold">
+                                            {isHi ? 'कारण (R): ' : 'Reason (R): '}
+                                          </span>
+                                          <MathText text={q.reasonText || ''} />
+                                        </div>
+                                        {q.showAssertionOptions !== false && (
+                                          <div className="grid grid-cols-1 gap-y-0.5 mt-1 pl-1">
+                                            {arOptions.map((opt, oIdx) => (
+                                              <div key={oIdx} className="flex items-start gap-1">
+                                                <span className="font-semibold shrink-0">
+                                                  ({String.fromCharCode(97 + oIdx)})
+                                                </span>
+                                                <MathText text={opt} />
+                                              </div>
+                                            ))}
+                                          </div>
+                                        )}
+                                      </div>
+                                    )}
+
+                                    {q.numberGrid && q.numberGrid.items.length > 0 && (
+                                      <div
+                                        className="grid gap-1.5 my-2"
+                                        style={{
+                                          gridTemplateColumns: `repeat(${q.numberGrid.cols}, minmax(0, 1fr))`,
+                                        }}
+                                      >
+                                        {q.numberGrid.items.map((val, nIdx) => (
+                                          <div
+                                            key={nIdx}
+                                            className="border-[1.1pt] border-black h-8 flex items-center justify-center font-bold"
+                                          >
+                                            {val}
+                                          </div>
+                                        ))}
+                                      </div>
+                                    )}
+
+                                    {q.graphGrid && renderGraphSvg(q.graphGrid)}
+
+                                    {q.table &&
+                                      (q.table.headers.length > 0 || q.table.rows.length > 0) && (
+                                        <table className="w-full mt-1.5 mb-1 border-collapse border border-black">
+                                          <thead>
+                                            {q.table.spreadsheetMode && (
+                                              <tr>
+                                                <th className="border border-black px-1.5 py-0.5 text-center font-bold w-7 bg-neutral-100">
+                                                  #
+                                                </th>
+                                                {q.table.headers.map((_, cIdx) => (
+                                                  <th
+                                                    key={cIdx}
+                                                    className="border border-black px-2 py-0.5 text-center font-bold bg-neutral-100"
+                                                  >
+                                                    {String.fromCharCode(65 + cIdx)}
+                                                  </th>
+                                                ))}
+                                              </tr>
+                                            )}
+                                            {q.table.headers.length > 0 && (
+                                              <tr>
+                                                {q.table.spreadsheetMode && (
+                                                  <th className="border border-black px-1.5 py-0.5 text-center font-bold bg-neutral-100">
+                                                    1
+                                                  </th>
+                                                )}
+                                                {q.table.headers.map((h, hIdx) => (
+                                                  <th
+                                                    key={hIdx}
+                                                    className="border border-black px-2 py-0.5 text-left font-bold"
+                                                  >
+                                                    <MathText text={h} />
+                                                  </th>
+                                                ))}
+                                              </tr>
+                                            )}
+                                          </thead>
+                                          <tbody>
+                                            {q.table.rows.map((row, rIdx) => (
+                                              <tr key={rIdx}>
+                                                {q.table!.spreadsheetMode && (
+                                                  <td className="border border-black px-1.5 py-0.5 text-center font-bold bg-neutral-100">
+                                                    {rIdx + (q.table!.headers.length > 0 ? 2 : 1)}
+                                                  </td>
+                                                )}
+                                                {row.map((cell, cIdx) => (
+                                                  <td
+                                                    key={cIdx}
+                                                    className="border border-black px-2 py-0.5"
+                                                  >
+                                                    <MathText text={cell} />
+                                                  </td>
+                                                ))}
+                                              </tr>
+                                            ))}
+                                          </tbody>
+                                        </table>
+                                      )}
+
+                                    {q.codeBlock && (
+                                      <pre
+                                        className="border border-black px-2.5 py-1.5 my-1.5 font-mono whitespace-pre-wrap break-words leading-snug"
+                                        style={{ fontSize: `${Math.max(8, layout.fontSize - 1)}pt` }}
+                                      >
+                                        {q.codeBlock}
+                                      </pre>
+                                    )}
+
+                                    {q.diagram && (
+                                      <div className={`flex ${alignClass} my-1.5`}>
+                                        <img
+                                          src={q.diagram}
+                                          alt="Question Diagram"
+                                          style={{ width: `${q.diagramWidth || 45}%` }}
+                                          className="max-w-full object-contain"
+                                        />
+                                      </div>
+                                    )}
+
+                                    {q.type === 'mcq' && q.options && q.options.length > 0 && (
+                                      <div className={`grid ${mcqGridClass} gap-x-3 gap-y-0.5 mt-1 pl-1`}>
+                                        {q.options.map((opt, oIdx) => (
                                           <div key={oIdx} className="flex items-start gap-1">
                                             <span className="font-semibold shrink-0">
                                               ({String.fromCharCode(97 + oIdx)})
@@ -814,112 +1261,104 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                                         ))}
                                       </div>
                                     )}
-                                  </div>
-                                )}
 
-                                {q.diagram && (
-                                  <div className={`flex ${alignClass} my-1.5`}>
-                                    <img
-                                      src={q.diagram}
-                                      alt="Question Diagram"
-                                      style={{ width: `${q.diagramWidth || 45}%` }}
-                                      className="max-w-full object-contain"
-                                    />
-                                  </div>
-                                )}
-
-                                {q.type === 'mcq' && q.options && q.options.length > 0 && (
-                                  <div className={`grid ${mcqGridClass} gap-x-3 gap-y-0.5 mt-1 pl-1`}>
-                                    {q.options.map((opt, oIdx) => (
-                                      <div key={oIdx} className="flex items-start gap-1">
-                                        <span className="font-semibold shrink-0">
-                                          ({String.fromCharCode(97 + oIdx)})
-                                        </span>
-                                        <MathText text={opt} />
-                                      </div>
-                                    ))}
-                                  </div>
-                                )}
-
-                                {hasSubParts && (
-                                  <div className="mt-1 pl-3 space-y-1">
-                                    {q.subParts!.map((sp, sIdx) => (
-                                      <div key={sIdx}>
-                                        <div className="flex items-start gap-1">
-                                          <span className="font-semibold shrink-0">
-                                            ({String.fromCharCode(105 + sIdx)})
-                                          </span>
-                                          <MathText text={sp} />
-                                        </div>
-                                        {needsWorksheetLines && renderWritingLines(2)}
-                                      </div>
-                                    ))}
-                                  </div>
-                                )}
-
-                                {q.type === 'match' && q.matchPairs && q.matchPairs.length > 0 && (
-                                  <table className="w-full mt-1.5 border-collapse border border-black">
-                                    <thead>
-                                      <tr>
-                                        <th className="border border-black px-2 py-0.5 text-left font-bold w-1/2">
-                                          Column A
-                                        </th>
-                                        <th className="border border-black px-2 py-0.5 text-left font-bold w-1/2">
-                                          Column B
-                                        </th>
-                                      </tr>
-                                    </thead>
-                                    <tbody>
-                                      {q.matchPairs.map((pair, pIdx) => (
-                                        <tr key={pIdx}>
-                                          <td className="border border-black px-2 py-0.5">
-                                            <span className="font-semibold mr-1">{pIdx + 1}.</span>
-                                            <MathText text={pair.left} />
-                                          </td>
-                                          <td className="border border-black px-2 py-0.5">
-                                            <span className="font-semibold mr-1">
-                                              ({String.fromCharCode(97 + pIdx)})
-                                            </span>
-                                            <MathText text={pair.right} />
-                                          </td>
-                                        </tr>
-                                      ))}
-                                    </tbody>
-                                  </table>
-                                )}
-
-                                {q.orText && (
-                                  <div className="mt-1.5">
-                                    <div className="text-center font-bold tracking-widest my-0.5">
-                                      — {isHi ? 'अथवा' : 'OR'} —
-                                    </div>
-                                    <div>
-                                      <MathText text={q.orText} />
-                                    </div>
-                                    {q.orSubParts && q.orSubParts.length > 0 && (
-                                      <div className="mt-0.5 pl-3 space-y-0.5">
-                                        {q.orSubParts.map((sp, sIdx) => (
-                                          <div key={sIdx} className="flex items-start gap-1">
-                                            <span className="font-semibold shrink-0">
-                                              ({String.fromCharCode(105 + sIdx)})
-                                            </span>
-                                            <MathText text={sp} />
+                                    {hasSubParts && (
+                                      <div className="mt-1 pl-3 space-y-1">
+                                        {q.subParts!.map((sp, sIdx) => (
+                                          <div key={sIdx}>
+                                            <div className="flex items-start gap-1">
+                                              <span className="font-semibold shrink-0">
+                                                ({String.fromCharCode(105 + sIdx)})
+                                              </span>
+                                              <MathText text={sp} />
+                                            </div>
+                                            {needsWorksheetLines && renderWritingLines(2)}
                                           </div>
                                         ))}
                                       </div>
                                     )}
-                                  </div>
-                                )}
 
-                                {needsWorksheetLines &&
-                                  !hasSubParts &&
-                                  q.type !== 'passage' &&
-                                  renderWritingLines(q.type === 'long' ? longLines : shortLines)}
+                                    {q.type === 'match' && q.matchPairs && q.matchPairs.length > 0 && (
+                                      <table className="w-full mt-1.5 border-collapse border border-black">
+                                        <thead>
+                                          <tr>
+                                            <th className="border border-black px-2 py-0.5 text-left font-bold w-1/2">
+                                              Column A
+                                            </th>
+                                            <th className="border border-black px-2 py-0.5 text-left font-bold w-1/2">
+                                              Column B
+                                            </th>
+                                          </tr>
+                                        </thead>
+                                        <tbody>
+                                          {q.matchPairs.map((pair, pIdx) => (
+                                            <tr key={pIdx}>
+                                              <td className="border border-black px-2 py-0.5">
+                                                <span className="font-semibold mr-1">{pIdx + 1}.</span>
+                                                <MathText text={pair.left} />
+                                              </td>
+                                              <td className="border border-black px-2 py-0.5">
+                                                <span className="font-semibold mr-1">
+                                                  ({String.fromCharCode(97 + pIdx)})
+                                                </span>
+                                                <MathText text={pair.right} />
+                                              </td>
+                                            </tr>
+                                          ))}
+                                        </tbody>
+                                      </table>
+                                    )}
+
+                                    {q.orText && (
+                                      <div className="mt-1.5">
+                                        <div className="text-center font-bold tracking-widest my-0.5">
+                                          — {isHi ? 'अथवा' : 'OR'} —
+                                        </div>
+                                        <div>
+                                          <MathText text={q.orText} />
+                                        </div>
+                                        {q.orSubParts && q.orSubParts.length > 0 && (
+                                          <div className="mt-0.5 pl-3 space-y-0.5">
+                                            {q.orSubParts.map((sp, sIdx) => (
+                                              <div key={sIdx} className="flex items-start gap-1">
+                                                <span className="font-semibold shrink-0">
+                                                  ({String.fromCharCode(105 + sIdx)})
+                                                </span>
+                                                <MathText text={sp} />
+                                              </div>
+                                            ))}
+                                          </div>
+                                        )}
+                                      </div>
+                                    )}
+
+                                    {needsWorksheetLines &&
+                                      !hasSubParts &&
+                                      q.type !== 'passage' &&
+                                      renderWritingLines(q.type === 'long' ? longLines : shortLines)}
+                                  </>
+                                )}
                               </div>
 
-                              {layout.showMarksBadge && (
-                                <span className="font-bold shrink-0 pl-1">[{q.marks}]</span>
-                              )}
+                              {/* Inline Marks Editor or Static Badge */}
+                              {layout.showMarksBadge &&
+                                (isInlineEditing ? (
+                                  <input
+                                    type="number"
+                                    step={0.5}
+                                    min={0}
+                                    value={q.marks}
+                                    onClick={(e) => e.stopPropagation()}
+                                    onChange={(e) =>
+                                      updateQuestionInline(sec.id, q.id, {
+                                        marks: Number(e.target.value) || 0,
+                                      })
+                                    }
+                                    className="w-11 bg-white border border-emerald-500 rounded px-1 py-0.5 text-center font-bold shrink-0"
+                                  />
+                                ) : (
+                                  <span className="font-bold shrink-0 pl-1">[{q.marks}]</span>
+                                ))}
                             </div>
                           </div>
                         );
@@ -940,6 +1379,93 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                   </button>
                 </div>
               )}
+            </div>
+          )}
+
+          {/* Compact Monochrome OMR Bubble Strip */}
+          {showOmrStrip && !layout.showAnswerKey && omrQuestionNumbers.length > 0 && (
+            <div className="mt-3 border-[1.2pt] border-black p-2">
+              <div
+                className="flex items-center justify-between border-b border-black pb-1 mb-1.5 font-bold uppercase"
+                style={{ fontSize: `${Math.max(8, layout.fontSize - 1.5)}pt` }}
+              >
+                <span>
+                  {isHi ? 'OMR उत्तर पत्रक (सही गोले को भरें)' : 'OMR Answer Strip (Darken One Bubble)'}
+                </span>
+                <span>Roll No.: _____________</span>
+              </div>
+              <div className="grid grid-cols-4 gap-x-3 gap-y-1.5">
+                {omrQuestionNumbers.map((qNum) => (
+                  <div
+                    key={qNum}
+                    className="flex items-center gap-1.5"
+                    style={{ fontSize: `${Math.max(7.5, layout.fontSize - 2)}pt` }}
+                  >
+                    <span className="font-bold w-6 shrink-0">Q{qNum}.</span>
+                    <div className="flex items-center gap-1">
+                      {['A', 'B', 'C', 'D'].map((lbl) => (
+                        <span
+                          key={lbl}
+                          className="w-4 h-4 rounded-full border border-black flex items-center justify-center font-bold text-[7pt]"
+                        >
+                          {lbl}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Teacher Blueprint Marks-Distribution Summary Table */}
+          {showBlueprintSummary && (
+            <div className="mt-3 border-[1.2pt] border-black p-2">
+              <div
+                className="font-bold uppercase border-b border-black pb-0.5 mb-1.5 flex items-center justify-between"
+                style={{ fontSize: `${Math.max(8, layout.fontSize - 1.5)}pt` }}
+              >
+                <span>{isHi ? 'शिक्षक ब्लूप्रिंट सारांश' : 'Teacher Blueprint Summary'}</span>
+                <span>Total: {actualMarks} Marks</span>
+              </div>
+              <table
+                className="w-full border-collapse border border-black"
+                style={{ fontSize: `${Math.max(7.5, layout.fontSize - 2)}pt` }}
+              >
+                <thead>
+                  <tr>
+                    <th className="border border-black px-1.5 py-0.5 text-left">Section</th>
+                    <th className="border border-black px-1.5 py-0.5 text-center">Questions</th>
+                    <th className="border border-black px-1.5 py-0.5 text-left">Types</th>
+                    <th className="border border-black px-1.5 py-0.5 text-right">Marks</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {paper.sections.map((sec) => {
+                    const types = Array.from(
+                      new Set(sec.questions.map((q) => q.type.toUpperCase()))
+                    ).join(', ');
+                    const attempted =
+                      sec.attemptAny && sec.attemptAny > 0 && sec.attemptAny < sec.questions.length
+                        ? `${sec.attemptAny}/${sec.questions.length}`
+                        : String(sec.questions.length);
+                    return (
+                      <tr key={sec.id}>
+                        <td className="border border-black px-1.5 py-0.5 font-semibold">
+                          {sec.title}
+                        </td>
+                        <td className="border border-black px-1.5 py-0.5 text-center">
+                          {attempted}
+                        </td>
+                        <td className="border border-black px-1.5 py-0.5">{types}</td>
+                        <td className="border border-black px-1.5 py-0.5 text-right font-bold">
+                          {calculateSectionMarks(sec)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
 
@@ -964,7 +1490,13 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   };
 
   return (
-    <div className="space-y-3 pb-32" onClick={() => setSelectedQ(null)}>
+    <div
+      className="space-y-3 pb-32"
+      onClick={() => {
+        setSelectedQ(null);
+        setInlineEditQId(null);
+      }}
+    >
       {/* Sleek Studio Control Bar */}
       <div
         onClick={(e) => e.stopPropagation()}
@@ -1006,6 +1538,26 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               className="btn-bouncy p-1.5 rounded-full bg-white/90 border border-slate-200 text-slate-700 disabled:opacity-30"
             >
               <Redo2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowReorder(true)}
+              title="Quick Reorder & Bulk Marks"
+              className="btn-bouncy p-1.5 rounded-full bg-white/90 border border-slate-200 text-slate-700"
+            >
+              <ListOrdered className="w-3.5 h-3.5 text-sky-600" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowPreflight(true)}
+              title="Pre-Flight Paper Check"
+              className={`btn-bouncy p-1.5 rounded-full border ${
+                preflightIssues.length === 0
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-600'
+                  : 'bg-amber-50 border-amber-300 text-amber-600'
+              }`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
             </button>
           </div>
 
@@ -1080,7 +1632,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         <div className="flex items-center justify-between px-1 text-[10px] text-slate-500">
           <span>
             {meta.setCode ? `Active: SET - ${meta.setCode} • ` : ''}
-            Tap any question to edit or add B&amp;W diagram
+            Tap to select • Double-tap any question to type live on paper
           </span>
           <div className="flex items-center gap-1">
             <button
@@ -1108,37 +1660,74 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         </div>
       </div>
 
-      {/* Floating Tap-to-Edit Action Pill */}
+      {/* Floating Tap-to-Edit Action Pill (Dual Mode: Live Type + Full Edit + Delete) */}
       {activeSelection && (
         <div
           onClick={(e) => e.stopPropagation()}
-          className="no-print fixed bottom-20 left-1/2 -translate-x-1/2 z-40 glass-pill rounded-full px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl animate-sheet-up"
+          className="no-print fixed bottom-20 left-1/2 -translate-x-1/2 z-40 glass-pill rounded-full px-2 py-1.5 flex items-center gap-1 shadow-2xl animate-sheet-up max-w-[96vw] overflow-x-auto"
         >
+          {inlineEditQId === activeSelection.q.id ? (
+            <button
+              type="button"
+              onClick={() => setInlineEditQId(null)}
+              className="btn-bouncy shrink-0 px-3 py-1.5 rounded-full bg-emerald-500 text-white text-xs font-extrabold flex items-center gap-1"
+            >
+              <Check className="w-3.5 h-3.5" /> Done Typing
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setInlineEditQId(activeSelection.q.id)}
+              className="btn-bouncy shrink-0 px-2.5 py-1.5 rounded-full bg-emerald-500 text-white text-xs font-bold flex items-center gap-1"
+              title="Edit text live on paper"
+            >
+              <Type className="w-3.5 h-3.5" /> Type
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => {
               onEditQuestion(activeSelection.sec.id, activeSelection.q);
               setSelectedQ(null);
+              setInlineEditQId(null);
             }}
-            className="btn-bouncy px-3 py-1.5 rounded-full bg-sky-500 text-white text-xs font-bold flex items-center gap-1"
+            className="btn-bouncy shrink-0 px-2.5 py-1.5 rounded-full bg-sky-500 text-white text-xs font-bold flex items-center gap-1"
           >
-            <Edit3 className="w-3.5 h-3.5" /> Edit
+            <Edit3 className="w-3.5 h-3.5" /> Full Edit
           </button>
+
           <button
             type="button"
             onClick={() => {
               onQuickDiagram(activeSelection.sec.id, activeSelection.q);
               setSelectedQ(null);
+              setInlineEditQId(null);
             }}
-            className="btn-bouncy px-3 py-1.5 rounded-full bg-emerald-500 text-white text-xs font-bold flex items-center gap-1"
+            title="B&W Diagram"
+            className="btn-bouncy shrink-0 p-1.5 rounded-full bg-teal-50 text-teal-700"
           >
-            <ImageIcon className="w-3.5 h-3.5" /> Diagram
+            <ImageIcon className="w-3.5 h-3.5" />
           </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              onSaveToBank(activeSelection.q);
+              setSelectedQ(null);
+              setInlineEditQId(null);
+            }}
+            title="Save to Question Bank"
+            className="btn-bouncy shrink-0 p-1.5 rounded-full bg-amber-100 text-amber-700"
+          >
+            <Bookmark className="w-3.5 h-3.5" />
+          </button>
+
           <button
             type="button"
             disabled={activeSelection.idx === 0}
             onClick={() => moveQuestion(activeSelection.sec.id, activeSelection.q.id, -1)}
-            className="btn-bouncy p-1.5 rounded-full bg-white text-slate-700 disabled:opacity-30"
+            className="btn-bouncy shrink-0 p-1.5 rounded-full bg-white text-slate-700 disabled:opacity-30"
           >
             <ArrowUp className="w-3.5 h-3.5" />
           </button>
@@ -1146,21 +1735,26 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
             type="button"
             disabled={activeSelection.idx === activeSelection.sec.questions.length - 1}
             onClick={() => moveQuestion(activeSelection.sec.id, activeSelection.q.id, 1)}
-            className="btn-bouncy p-1.5 rounded-full bg-white text-slate-700 disabled:opacity-30"
+            className="btn-bouncy shrink-0 p-1.5 rounded-full bg-white text-slate-700 disabled:opacity-30"
           >
             <ArrowDown className="w-3.5 h-3.5" />
           </button>
+
           <button
             type="button"
             onClick={() => deleteQuestion(activeSelection.sec.id, activeSelection.q.id)}
-            className="btn-bouncy p-1.5 rounded-full bg-rose-50 text-rose-600"
+            className="btn-bouncy shrink-0 px-2.5 py-1.5 rounded-full bg-rose-500 text-white text-xs font-bold flex items-center gap-1"
           >
-            <Trash2 className="w-3.5 h-3.5" />
+            <Trash2 className="w-3.5 h-3.5" /> Del
           </button>
+
           <button
             type="button"
-            onClick={() => setSelectedQ(null)}
-            className="btn-bouncy p-1.5 rounded-full bg-slate-100 text-slate-500"
+            onClick={() => {
+              setSelectedQ(null);
+              setInlineEditQId(null);
+            }}
+            className="btn-bouncy shrink-0 p-1.5 rounded-full bg-slate-100 text-slate-500"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -1224,7 +1818,69 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         </div>
       </div>
 
-      {/* ===== iOS Bottom Sheet: Layout, Sets, Watermark & Worksheet Controls ===== */}
+      {/* Section Word Bank / Help Box Editor */}
+      {wordBankEditor && (
+        <div
+          onClick={() => setWordBankEditor(null)}
+          className="no-print fixed inset-0 z-[60] bg-slate-900/30 backdrop-blur-sm flex items-end sm:items-center justify-center p-2 sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="glass-sheet w-full max-w-md rounded-[30px] p-4 space-y-3 animate-sheet-up"
+          >
+            <div className="w-10 h-1.5 rounded-full bg-slate-300/80 mx-auto" />
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-2xl bg-emerald-500 text-white flex items-center justify-center">
+                  <Tag className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-900">Word Bank / Help Box</h3>
+                  <p className="text-[11px] text-slate-500 truncate max-w-[220px]">
+                    {wordBankEditor.secTitle}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWordBankEditor(null)}
+                className="btn-bouncy w-8 h-8 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <textarea
+              rows={3}
+              value={wordBankEditor.rawWords}
+              onChange={(e) =>
+                setWordBankEditor({ ...wordBankEditor, rawWords: e.target.value })
+              }
+              placeholder="Separate words with commas (e.g. chlorophyll, stomata, parasite, nitrogen)"
+              className="glass-input w-full rounded-2xl p-3 text-xs font-medium"
+            />
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setWordBankEditor({ ...wordBankEditor, rawWords: '' })}
+                className="btn-bouncy px-4 py-3 rounded-2xl bg-rose-50 text-rose-600 font-bold text-xs"
+              >
+                Clear
+              </button>
+              <button
+                type="button"
+                onClick={saveWordBank}
+                className="btn-bouncy flex-1 py-3 rounded-2xl bg-slate-900 text-white font-extrabold text-xs flex items-center justify-center gap-1.5"
+              >
+                <Check className="w-4 h-4" /> Save Help Box
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Layout, Sets, OMR, Blueprint Summary & Worksheet Controls */}
       {showLayoutSheet && (
         <div
           onClick={() => setShowLayoutSheet(false)}
@@ -1240,7 +1896,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               <div>
                 <h3 className="text-sm font-extrabold text-slate-900">A4 Print &amp; Layout</h3>
                 <p className="text-[11px] text-slate-500">
-                  Set Shuffler, Watermark, Footer &amp; Worksheet Controls
+                  Sets, OMR Strip, 4-Line Primary Rules &amp; Spacing
                 </p>
               </div>
               <button
@@ -1252,7 +1908,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               </button>
             </div>
 
-            {/* Anti-Cheating Set A/B/C Shuffler */}
+            {/* Anti-Cheating Set Generator + Multi-Set Batch Save */}
             <div className="p-3 rounded-2xl bg-sky-50/70 border border-sky-200/80 space-y-2.5">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -1295,6 +1951,17 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                   </button>
                 ))}
               </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onBatchSaveSets(shuffleMcqOpts);
+                  setShowLayoutSheet(false);
+                }}
+                className="btn-bouncy w-full py-2 rounded-xl bg-slate-900 text-white text-[11px] font-extrabold"
+              >
+                Save Set A + Set B to Vault (No Overwrite)
+              </button>
             </div>
 
             {/* Worksheet Mode Card */}
@@ -1307,7 +1974,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                   <div>
                     <div className="text-xs font-extrabold text-slate-900">Primary Worksheet Mode</div>
                     <div className="text-[10px] text-slate-600">
-                      Adds Name strip + blank lines under Short &amp; Long Qs
+                      Name strip + Single or 4-Line handwriting rules
                     </div>
                   </div>
                 </div>
@@ -1327,43 +1994,130 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               </div>
 
               {isWorksheet && (
-                <div className="grid grid-cols-2 gap-3 pt-2 border-t border-emerald-200/70">
-                  <div>
-                    <div className="flex justify-between text-[11px] font-bold text-slate-700">
-                      <span>Short Q Lines</span>
-                      <span>{shortLines}</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={1}
-                      max={6}
-                      step={1}
-                      value={shortLines}
-                      onChange={(e) =>
-                        updateLayout({ worksheetShortLines: Number(e.target.value) })
-                      }
-                      className="w-full accent-emerald-500"
-                    />
+                <div className="space-y-2.5 pt-2 border-t border-emerald-200/70">
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => updateLayout({ worksheetLineStyle: 'single' })}
+                      className={`btn-bouncy py-1.5 rounded-xl text-[11px] font-bold border ${
+                        lineStyle === 'single'
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'bg-white text-slate-600 border-slate-200'
+                      }`}
+                    >
+                      Single Ruled
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateLayout({ worksheetLineStyle: 'fourLine' })}
+                      className={`btn-bouncy py-1.5 rounded-xl text-[11px] font-bold border ${
+                        lineStyle === 'fourLine'
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'bg-white text-slate-600 border-slate-200'
+                      }`}
+                    >
+                      4-Line Primary
+                    </button>
                   </div>
-                  <div>
-                    <div className="flex justify-between text-[11px] font-bold text-slate-700">
-                      <span>Long Q Lines</span>
-                      <span>{longLines}</span>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <div className="flex justify-between text-[11px] font-bold text-slate-700">
+                        <span>Short Q Lines</span>
+                        <span>{shortLines}</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={1}
+                        max={6}
+                        step={1}
+                        value={shortLines}
+                        onChange={(e) =>
+                          updateLayout({ worksheetShortLines: Number(e.target.value) })
+                        }
+                        className="w-full accent-emerald-500"
+                      />
                     </div>
-                    <input
-                      type="range"
-                      min={3}
-                      max={12}
-                      step={1}
-                      value={longLines}
-                      onChange={(e) =>
-                        updateLayout({ worksheetLongLines: Number(e.target.value) })
-                      }
-                      className="w-full accent-teal-500"
-                    />
+                    <div>
+                      <div className="flex justify-between text-[11px] font-bold text-slate-700">
+                        <span>Long Q Lines</span>
+                        <span>{longLines}</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={3}
+                        max={12}
+                        step={1}
+                        value={longLines}
+                        onChange={(e) =>
+                          updateLayout({ worksheetLongLines: Number(e.target.value) })
+                        }
+                        className="w-full accent-teal-500"
+                      />
+                    </div>
                   </div>
                 </div>
               )}
+            </div>
+
+            {/* Compact OMR Bubble Strip Toggle */}
+            <div className="p-3 rounded-2xl bg-pink-50/70 border border-pink-200/80 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-pink-500 text-white flex items-center justify-center">
+                  <CircleDot className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-xs font-extrabold text-slate-900">
+                    Compact OMR Bubble Strip
+                  </div>
+                  <div className="text-[10px] text-slate-600">
+                    Auto-adds (A)(B)(C)(D) bubble grid for all MCQs
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => updateLayout({ showOmrStrip: !showOmrStrip })}
+                className={`w-11 h-6 rounded-full p-0.5 transition-colors ${
+                  showOmrStrip ? 'bg-pink-500' : 'bg-slate-300'
+                }`}
+              >
+                <div
+                  className={`w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${
+                    showOmrStrip ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {/* Teacher Blueprint Summary Table Toggle */}
+            <div className="p-3 rounded-2xl bg-amber-50/70 border border-amber-200/80 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-amber-500 text-white flex items-center justify-center">
+                  <FileSpreadsheet className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-xs font-extrabold text-slate-900">
+                    Teacher Blueprint Summary Table
+                  </div>
+                  <div className="text-[10px] text-slate-600">
+                    Prints section-wise marks &amp; question-type table
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => updateLayout({ showBlueprintSummary: !showBlueprintSummary })}
+                className={`w-11 h-6 rounded-full p-0.5 transition-colors ${
+                  showBlueprintSummary ? 'bg-amber-500' : 'bg-slate-300'
+                }`}
+              >
+                <div
+                  className={`w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${
+                    showBlueprintSummary ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
             </div>
 
             {/* Header Style Picker */}
@@ -1568,6 +2322,25 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
           </div>
         </div>
       )}
+
+      <PreflightModal
+        isOpen={showPreflight}
+        issues={preflightIssues}
+        onClose={() => setShowPreflight(false)}
+        onSyncMarks={() => {
+          updateMetaField('maxMarks', actualMarks);
+          onToast(`Synced Max Marks to ${actualMarks}`);
+        }}
+        onEditQuestion={onEditQuestion}
+        onExportAnyway={handleExportPDF}
+      />
+
+      <ReorderSheetModal
+        isOpen={showReorder}
+        paper={paper}
+        onClose={() => setShowReorder(false)}
+        onChangePaper={onChangePaper}
+      />
     </div>
   );
 };

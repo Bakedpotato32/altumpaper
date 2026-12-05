@@ -17,20 +17,25 @@ import { SplashScreen } from './components/SplashScreen';
 import { VaultScreen } from './components/VaultScreen';
 import { DEFAULT_BLUEPRINT, createDemoPaper } from './lib/presets';
 import { buildAIPrompt } from './lib/promptGenerator';
+import { generateShuffledSet } from './lib/shuffler';
 import {
   deletePaperFromVault,
   deleteQuestionFromBank,
   exportBackupToDownloads,
+  loadBlueprints,
   loadQuestionBank,
   loadSchools,
   loadVault,
   restoreBackupFromJSON,
+  saveBlueprints,
+  saveMultiplePapersToVault,
   savePaperToVault,
   saveQuestionToBank,
   saveSchools,
 } from './lib/storage';
 import {
   BankQuestion,
+  BlueprintTemplate,
   ExamPaper,
   PromptConfig,
   QuestionItem,
@@ -44,6 +49,7 @@ export default function App() {
   const [showSplash, setShowSplash] = useState(true);
   const [activeTab, setActiveTab] = useState<Tab>('setup');
   const [schools, setSchools] = useState<SchoolPreset[]>(() => loadSchools());
+  const [blueprints, setBlueprints] = useState<BlueprintTemplate[]>(() => loadBlueprints());
   const [vault, setVault] = useState<ExamPaper[]>(() => loadVault());
   const [questionBank, setQuestionBank] = useState<BankQuestion[]>(() => loadQuestionBank());
 
@@ -179,6 +185,11 @@ export default function App() {
     saveSchools(next);
   };
 
+  const handleUpdateBlueprints = (next: BlueprintTemplate[]) => {
+    setBlueprints(next);
+    saveBlueprints(next);
+  };
+
   const generatedPrompt = useMemo(
     () => buildAIPrompt(paper.meta, promptConfig),
     [paper.meta, promptConfig]
@@ -246,6 +257,22 @@ export default function App() {
     showToast(`Saved to Question Bank (${paper.meta.subject})`);
   };
 
+  const handleBatchSaveSets = (shuffleOptions: boolean) => {
+    const now = Date.now();
+    const setA = generateShuffledSet(paper, 'A', shuffleOptions);
+    setA.id = `paper-setA-${now}`;
+    setA.updatedAt = now + 1;
+
+    const setB = generateShuffledSet(paper, 'B', shuffleOptions);
+    setB.id = `paper-setB-${now}`;
+    setB.updatedAt = now;
+
+    const updatedVault = saveMultiplePapersToVault([setA, setB]);
+    setVault(updatedVault);
+    loadPaperClean(setA);
+    showToast('Saved Set A & Set B to Vault! Currently viewing Set A.');
+  };
+
   const handleInsertBankQuestion = (entry: BankQuestion) => {
     const clonedQ: QuestionItem = {
       ...JSON.parse(JSON.stringify(entry.question)),
@@ -283,7 +310,7 @@ export default function App() {
 
   const handleBackupVault = async () => {
     try {
-      const res = await exportBackupToDownloads(schools, vault, questionBank);
+      const res = await exportBackupToDownloads(schools, vault, questionBank, blueprints);
       showToast(`Backup saved: ${res.savedPath}`);
     } catch (err: any) {
       showToast(`Backup failed: ${err?.message || 'Try again'}`);
@@ -299,6 +326,7 @@ export default function App() {
     if (res.schools) setSchools(res.schools);
     if (res.vault) setVault(res.vault);
     if (res.questionBank) setQuestionBank(res.questionBank);
+    if (res.blueprints) setBlueprints(res.blueprints);
     showToast(
       `Restored ${res.vault?.length || 0} paper(s) & ${res.questionBank?.length || 0} banked Q(s)!`
     );
@@ -372,6 +400,8 @@ export default function App() {
             onChangeMeta={(meta) => updatePaper({ ...paper, meta })}
             promptConfig={promptConfig}
             onChangePromptConfig={setPromptConfig}
+            blueprints={blueprints}
+            onUpdateBlueprints={handleUpdateBlueprints}
             onOpenPrompt={() => setShowPromptModal(true)}
             onOpenImport={() => setShowImportModal(true)}
             onOpenPreview={() => setActiveTab('studio')}
@@ -394,6 +424,7 @@ export default function App() {
             onUndo={handleUndo}
             onRedo={handleRedo}
             onSaveToBank={handleSaveToBank}
+            onBatchSaveSets={handleBatchSaveSets}
             onToast={showToast}
           />
         )}

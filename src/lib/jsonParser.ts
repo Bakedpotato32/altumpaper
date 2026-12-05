@@ -1,7 +1,10 @@
 import { calculatePaperMarks } from './storage';
 import {
+  DataTable,
   ExamPaper,
+  GraphGrid,
   LayoutSettings,
+  NumberGrid,
   PaperMeta,
   QuestionItem,
   QuestionSection,
@@ -50,6 +53,50 @@ function repairLatexBackslashes(jsonStr: string): string {
     }
     return '\\\\' + nextChar;
   });
+}
+
+function normalizeTable(rawTable: any): DataTable | undefined {
+  if (!rawTable || typeof rawTable !== 'object') return undefined;
+  const headers = Array.isArray(rawTable.headers)
+    ? rawTable.headers.map((h: any) => String(h ?? '').trim())
+    : [];
+  const rows = Array.isArray(rawTable.rows)
+    ? rawTable.rows
+        .filter((r: any) => Array.isArray(r))
+        .map((r: any[]) => r.map((cell: any) => String(cell ?? '').trim()))
+    : [];
+  if (headers.length === 0 && rows.length === 0) return undefined;
+  return {
+    headers,
+    rows,
+    spreadsheetMode: Boolean(rawTable.spreadsheetMode),
+  };
+}
+
+function normalizeNumberGrid(rawGrid: any): NumberGrid | undefined {
+  if (!rawGrid || typeof rawGrid !== 'object' || !Array.isArray(rawGrid.items)) return undefined;
+  const items = rawGrid.items.map((item: any) => {
+    const val = String(item ?? '').trim();
+    return val === '_' || val === '__' || val === '?' ? '' : val;
+  });
+  if (items.length === 0) return undefined;
+  const cols = Number(rawGrid.cols);
+  return {
+    items,
+    cols: Number.isFinite(cols) && cols >= 2 && cols <= 12 ? Math.floor(cols) : Math.min(8, items.length),
+  };
+}
+
+function normalizeGraphGrid(rawGraph: any): GraphGrid | undefined {
+  if (!rawGraph || typeof rawGraph !== 'object') return undefined;
+  const rows = Number(rawGraph.rows);
+  const cols = Number(rawGraph.cols);
+  if (!Number.isFinite(rows) || !Number.isFinite(cols)) return undefined;
+  return {
+    rows: Math.max(4, Math.min(16, Math.floor(rows))),
+    cols: Math.max(4, Math.min(24, Math.floor(cols))),
+    showAxes: Boolean(rawGraph.showAxes),
+  };
 }
 
 function normalizeQuestion(rawQ: any): QuestionItem {
@@ -103,6 +150,10 @@ function normalizeQuestion(rawQ: any): QuestionItem {
     reasonText: rawQ?.reasonText ? String(rawQ.reasonText).trim() : undefined,
     showAssertionOptions:
       typeof rawQ?.showAssertionOptions === 'boolean' ? rawQ.showAssertionOptions : true,
+    table: normalizeTable(rawQ?.table),
+    codeBlock: rawQ?.codeBlock ? String(rawQ.codeBlock).trim() : undefined,
+    numberGrid: normalizeNumberGrid(rawQ?.numberGrid),
+    graphGrid: normalizeGraphGrid(rawQ?.graphGrid),
   };
 }
 
@@ -153,16 +204,24 @@ export function parseAIResponseToPaper(
                 q.text.length > 0 ||
                 Boolean(q.passageText) ||
                 Boolean(q.assertionText) ||
+                Boolean(q.table) ||
+                Boolean(q.codeBlock) ||
+                Boolean(q.numberGrid) ||
+                Boolean(q.graphGrid) ||
                 Boolean(q.matchPairs && q.matchPairs.length > 0)
             )
         : [];
       const parsedAttempt = Number(sec?.attemptAny);
+      const wordBank = Array.isArray(sec?.wordBank)
+        ? sec.wordBank.map((w: any) => String(w).trim()).filter(Boolean)
+        : undefined;
       return {
         id: makeId('sec'),
         title: String(sec?.title || `Section ${String.fromCharCode(65 + idx)}`).trim(),
         instruction: sec?.instruction ? String(sec.instruction).trim() : '',
         attemptAny:
           Number.isFinite(parsedAttempt) && parsedAttempt > 0 ? Math.floor(parsedAttempt) : undefined,
+        wordBank: wordBank && wordBank.length > 0 ? wordBank : undefined,
         questions: qs,
       };
     })

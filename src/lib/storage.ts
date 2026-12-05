@@ -1,8 +1,9 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Clipboard } from '@capacitor/clipboard';
-import { DEFAULT_SCHOOLS } from './presets';
+import { DEFAULT_BLUEPRINT_TEMPLATES, DEFAULT_SCHOOLS } from './presets';
 import {
   BankQuestion,
+  BlueprintTemplate,
   ExamPaper,
   QuestionItem,
   QuestionSection,
@@ -12,6 +13,7 @@ import {
 const SCHOOLS_KEY = 'altumpaper_schools_v1';
 const VAULT_KEY = 'altumpaper_vault_v1';
 const BANK_KEY = 'altumpaper_qbank_v1';
+const BLUEPRINTS_KEY = 'altumpaper_blueprints_v1';
 
 interface NativePrintPlugin {
   print(options: { jobName: string; landscape?: boolean }): Promise<void>;
@@ -42,6 +44,25 @@ export function saveSchools(schools: SchoolPreset[]): void {
   }
 }
 
+export function loadBlueprints(): BlueprintTemplate[] {
+  try {
+    const raw = localStorage.getItem(BLUEPRINTS_KEY);
+    if (!raw) return DEFAULT_BLUEPRINT_TEMPLATES;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_BLUEPRINT_TEMPLATES;
+  } catch {
+    return DEFAULT_BLUEPRINT_TEMPLATES;
+  }
+}
+
+export function saveBlueprints(templates: BlueprintTemplate[]): void {
+  try {
+    localStorage.setItem(BLUEPRINTS_KEY, JSON.stringify(templates));
+  } catch {
+    // ignore
+  }
+}
+
 export function loadVault(): ExamPaper[] {
   try {
     const raw = localStorage.getItem(VAULT_KEY);
@@ -68,6 +89,22 @@ export function savePaperToVault(paper: ExamPaper): ExamPaper[] {
   return updated;
 }
 
+export function saveMultiplePapersToVault(newPapers: ExamPaper[]): ExamPaper[] {
+  const newIds = new Set(newPapers.map((p) => p.id));
+  const existing = loadVault().filter((p) => !newIds.has(p.id));
+  const updated = [...newPapers, ...existing].slice(0, 60);
+  try {
+    localStorage.setItem(VAULT_KEY, JSON.stringify(updated));
+  } catch {
+    try {
+      localStorage.setItem(VAULT_KEY, JSON.stringify(updated.slice(0, 20)));
+    } catch {
+      // ignore
+    }
+  }
+  return updated;
+}
+
 export function deletePaperFromVault(id: string): ExamPaper[] {
   const updated = loadVault().filter((p) => p.id !== id);
   try {
@@ -78,7 +115,6 @@ export function deletePaperFromVault(id: string): ExamPaper[] {
   return updated;
 }
 
-// ===== Offline Question Bank =====
 export function loadQuestionBank(): BankQuestion[] {
   try {
     const raw = localStorage.getItem(BANK_KEY);
@@ -122,22 +158,23 @@ export function deleteQuestionFromBank(bankId: string): BankQuestion[] {
   return updated;
 }
 
-// ===== 1-Tap Backup & Restore =====
 export async function exportBackupToDownloads(
   schools: SchoolPreset[],
   vault: ExamPaper[],
-  questionBank: BankQuestion[]
+  questionBank: BankQuestion[],
+  blueprints: BlueprintTemplate[]
 ): Promise<{ savedPath: string }> {
   const dateStamp = new Date().toISOString().slice(0, 10);
   const fileName = `AltumPaper_Backup_${dateStamp}.json`;
   const payload = JSON.stringify(
     {
       app: 'AltumPaper',
-      version: 3,
+      version: 4,
       exportedAt: Date.now(),
       schools,
       vault,
       questionBank,
+      blueprints,
     },
     null,
     2
@@ -167,6 +204,7 @@ export function restoreBackupFromJSON(rawText: string): {
   schools?: SchoolPreset[];
   vault?: ExamPaper[];
   questionBank?: BankQuestion[];
+  blueprints?: BlueprintTemplate[];
   error?: string;
 } {
   try {
@@ -183,12 +221,17 @@ export function restoreBackupFromJSON(rawText: string): {
     const questionBank: BankQuestion[] = Array.isArray(parsed.questionBank)
       ? parsed.questionBank
       : loadQuestionBank();
+    const blueprints: BlueprintTemplate[] =
+      Array.isArray(parsed.blueprints) && parsed.blueprints.length > 0
+        ? parsed.blueprints
+        : loadBlueprints();
 
     saveSchools(schools);
+    saveBlueprints(blueprints);
     localStorage.setItem(VAULT_KEY, JSON.stringify(vault));
     localStorage.setItem(BANK_KEY, JSON.stringify(questionBank));
 
-    return { schools, vault, questionBank };
+    return { schools, vault, questionBank, blueprints };
   } catch (err: any) {
     return { error: `Could not read backup JSON: ${err?.message || 'syntax error'}` };
   }

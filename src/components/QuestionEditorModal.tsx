@@ -1,7 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, GitBranch, Image as ImageIcon, Plus, Trash2, X } from 'lucide-react';
+import {
+  Check,
+  Code2,
+  GitBranch,
+  Grid3X3,
+  Hash,
+  Image as ImageIcon,
+  Plus,
+  Table2,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { ASSERTION_OPTIONS_EN, ASSERTION_OPTIONS_HI } from '../lib/presets';
-import { MatchPair, QuestionItem, QuestionType } from '../lib/types';
+import { DataTable, MatchPair, QuestionItem, QuestionType } from '../lib/types';
 import { MathText } from './MathText';
 
 interface QuestionEditorModalProps {
@@ -46,6 +57,11 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
 }) => {
   const [draft, setDraft] = useState<QuestionItem | null>(question);
   const [showOrBox, setShowOrBox] = useState(false);
+  const [showTableBox, setShowTableBox] = useState(false);
+  const [showCodeBox, setShowCodeBox] = useState(false);
+  const [showNumberGrid, setShowNumberGrid] = useState(false);
+  const [numberGridText, setNumberGridText] = useState('');
+  const [showGraphGrid, setShowGraphGrid] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
@@ -53,9 +69,22 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
       const cloned: QuestionItem = JSON.parse(JSON.stringify(question));
       setDraft(cloned);
       setShowOrBox(Boolean(cloned.orText));
+      setShowTableBox(Boolean(cloned.table));
+      setShowCodeBox(Boolean(cloned.codeBlock));
+      setShowNumberGrid(Boolean(cloned.numberGrid));
+      setNumberGridText(
+        cloned.numberGrid
+          ? cloned.numberGrid.items.map((x) => (x === '' ? '_' : x)).join(', ')
+          : '11, _, 13, _, 15, 16, _, 18'
+      );
+      setShowGraphGrid(Boolean(cloned.graphGrid));
     } else {
       setDraft(null);
       setShowOrBox(false);
+      setShowTableBox(false);
+      setShowCodeBox(false);
+      setShowNumberGrid(false);
+      setShowGraphGrid(false);
     }
   }, [question]);
 
@@ -121,6 +150,108 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
     const pairs = [...(draft.matchPairs || [])];
     pairs[idx] = { ...pairs[idx], ...patch };
     setDraft({ ...draft, matchPairs: pairs });
+  };
+
+  // Inline Data Table helpers
+  const initOrToggleTable = () => {
+    if (showTableBox) {
+      setShowTableBox(false);
+      setDraft({ ...draft, table: undefined });
+    } else {
+      const defaultTable: DataTable = draft.table || {
+        headers: ['Item', 'Value 1', 'Value 2'],
+        rows: [
+          ['Row 1', '10', '20'],
+          ['Row 2', '15', '25'],
+        ],
+        spreadsheetMode: false,
+      };
+      setShowTableBox(true);
+      setDraft({ ...draft, table: defaultTable });
+    }
+  };
+
+  const updateTableHeader = (colIdx: number, val: string) => {
+    if (!draft.table) return;
+    const headers = [...draft.table.headers];
+    headers[colIdx] = val;
+    setDraft({ ...draft, table: { ...draft.table, headers } });
+  };
+
+  const updateTableCell = (rowIdx: number, colIdx: number, val: string) => {
+    if (!draft.table) return;
+    const rows = draft.table.rows.map((r, ri) =>
+      ri === rowIdx ? r.map((c, ci) => (ci === colIdx ? val : c)) : r
+    );
+    setDraft({ ...draft, table: { ...draft.table, rows } });
+  };
+
+  const addTableColumn = () => {
+    if (!draft.table || draft.table.headers.length >= 6) return;
+    const headers = [...draft.table.headers, `Col ${draft.table.headers.length + 1}`];
+    const rows = draft.table.rows.map((r) => [...r, '']);
+    setDraft({ ...draft, table: { ...draft.table, headers, rows } });
+  };
+
+  const removeTableColumn = () => {
+    if (!draft.table || draft.table.headers.length <= 2) return;
+    const headers = draft.table.headers.slice(0, -1);
+    const rows = draft.table.rows.map((r) => r.slice(0, -1));
+    setDraft({ ...draft, table: { ...draft.table, headers, rows } });
+  };
+
+  const addTableRow = () => {
+    if (!draft.table) return;
+    const newRow = Array(draft.table.headers.length).fill('');
+    setDraft({ ...draft, table: { ...draft.table, rows: [...draft.table.rows, newRow] } });
+  };
+
+  const removeTableRow = (rowIdx: number) => {
+    if (!draft.table || draft.table.rows.length <= 1) return;
+    setDraft({
+      ...draft,
+      table: {
+        ...draft.table,
+        rows: draft.table.rows.filter((_, i) => i !== rowIdx),
+      },
+    });
+  };
+
+  // Number Grid helpers
+  const parseNumberItems = (raw: string): string[] =>
+    raw
+      .split(',')
+      .map((s) => {
+        const t = s.trim();
+        return t === '_' || t === '__' || t === '?' ? '' : t;
+      });
+
+  const toggleNumberGrid = () => {
+    if (showNumberGrid) {
+      setShowNumberGrid(false);
+      setDraft({ ...draft, numberGrid: undefined });
+    } else {
+      const items = parseNumberItems(numberGridText);
+      setShowNumberGrid(true);
+      setDraft({
+        ...draft,
+        numberGrid: { items: items.length > 0 ? items : ['11', '', '13', '', '15'], cols: 8 },
+      });
+    }
+  };
+
+  // Graph Grid helpers
+  const toggleGraphGrid = () => {
+    if (showGraphGrid) {
+      setShowGraphGrid(false);
+      setDraft({ ...draft, graphGrid: undefined });
+    } else {
+      setShowGraphGrid(true);
+      setDraft({
+        ...draft,
+        graphGrid: draft.graphGrid || { rows: 6, cols: 12, showAxes: false },
+      });
+    }
   };
 
   return (
@@ -339,6 +470,329 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
           </button>
         </div>
 
+        {/* Missing-Number / Counting Grid (Primary LKG–Class 3) */}
+        <div className="rounded-2xl bg-amber-50/60 border border-amber-200/70 p-3 space-y-2">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Hash className="w-4 h-4 text-amber-600" />
+              <div>
+                <div className="text-xs font-extrabold text-slate-800">
+                  Number / Missing-Number Grid
+                </div>
+                <div className="text-[10px] text-slate-500">
+                  Use _ for blank boxes (e.g. 11, _, 13, _, 15)
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={toggleNumberGrid}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                showNumberGrid
+                  ? 'bg-amber-500 text-white'
+                  : 'bg-white text-amber-700 border border-amber-200'
+              }`}
+            >
+              {showNumberGrid ? 'Remove' : '+ Add Grid'}
+            </button>
+          </div>
+
+          {showNumberGrid && draft.numberGrid && (
+            <div className="space-y-2 pt-1">
+              <input
+                type="text"
+                value={numberGridText}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setNumberGridText(val);
+                  setDraft({
+                    ...draft,
+                    numberGrid: {
+                      ...draft.numberGrid!,
+                      items: parseNumberItems(val),
+                    },
+                  });
+                }}
+                placeholder="11, _, 13, _, 15, 16, _, 18"
+                className="glass-input w-full rounded-xl px-2.5 py-2 text-xs font-bold"
+              />
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold text-slate-600">Boxes per Row</span>
+                <div className="flex gap-1">
+                  {[5, 6, 8, 10].map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() =>
+                        setDraft({
+                          ...draft,
+                          numberGrid: { ...draft.numberGrid!, cols: c },
+                        })
+                      }
+                      className={`btn-bouncy px-2.5 py-1 rounded-lg text-[10px] font-bold border ${
+                        draft.numberGrid!.cols === c
+                          ? 'bg-amber-500 text-white border-amber-500'
+                          : 'bg-white text-slate-600 border-slate-200'
+                      }`}
+                    >
+                      {c}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Mini Maths Graph / Rough-Work Grid */}
+        <div className="rounded-2xl bg-emerald-50/60 border border-emerald-200/70 p-3 space-y-2">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Grid3X3 className="w-4 h-4 text-emerald-600" />
+              <div>
+                <div className="text-xs font-extrabold text-slate-800">
+                  Maths Graph / Rough Grid
+                </div>
+                <div className="text-[10px] text-slate-500">
+                  Adds a monochrome square grid below this question
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={toggleGraphGrid}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                showGraphGrid
+                  ? 'bg-emerald-500 text-white'
+                  : 'bg-white text-emerald-700 border border-emerald-200'
+              }`}
+            >
+              {showGraphGrid ? 'Remove' : '+ Add Graph'}
+            </button>
+          </div>
+
+          {showGraphGrid && draft.graphGrid && (
+            <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraft({
+                      ...draft,
+                      graphGrid: { ...draft.graphGrid!, rows: 6, cols: 12 },
+                    })
+                  }
+                  className={`btn-bouncy px-2.5 py-1 rounded-lg text-[10px] font-bold border ${
+                    draft.graphGrid.rows === 6
+                      ? 'bg-emerald-500 text-white border-emerald-500'
+                      : 'bg-white text-slate-600 border-slate-200'
+                  }`}
+                >
+                  Small (6×12)
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraft({
+                      ...draft,
+                      graphGrid: { ...draft.graphGrid!, rows: 10, cols: 16 },
+                    })
+                  }
+                  className={`btn-bouncy px-2.5 py-1 rounded-lg text-[10px] font-bold border ${
+                    draft.graphGrid.rows === 10
+                      ? 'bg-emerald-500 text-white border-emerald-500'
+                      : 'bg-white text-slate-600 border-slate-200'
+                  }`}
+                >
+                  Large (10×16)
+                </button>
+              </div>
+
+              <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(draft.graphGrid.showAxes)}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      graphGrid: { ...draft.graphGrid!, showAxes: e.target.checked },
+                    })
+                  }
+                  className="accent-emerald-500 w-3.5 h-3.5"
+                />
+                X / Y Axes
+              </label>
+            </div>
+          )}
+        </div>
+
+        {/* Inline Data Table Builder */}
+        <div className="rounded-2xl bg-sky-50/60 border border-sky-200/70 p-3 space-y-2">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Table2 className="w-4 h-4 text-sky-600" />
+              <div>
+                <div className="text-xs font-extrabold text-slate-800">
+                  Inline Data Table / Calc Grid
+                </div>
+                <div className="text-[10px] text-slate-500">
+                  Frequency tables, comparisons, or IT 402 spreadsheets
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={initOrToggleTable}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                showTableBox
+                  ? 'bg-sky-500 text-white'
+                  : 'bg-white text-sky-600 border border-sky-200'
+              }`}
+            >
+              {showTableBox ? 'Remove' : '+ Add Table'}
+            </button>
+          </div>
+
+          {showTableBox && draft.table && (
+            <div className="space-y-2 pt-1">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(draft.table.spreadsheetMode)}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        table: { ...draft.table!, spreadsheetMode: e.target.checked },
+                      })
+                    }
+                    className="accent-sky-500 w-3.5 h-3.5"
+                  />
+                  Calc Mode (A, B, C &amp; 1, 2, 3)
+                </label>
+
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={removeTableColumn}
+                    disabled={draft.table.headers.length <= 2}
+                    className="px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-[10px] font-bold text-slate-600 disabled:opacity-40"
+                  >
+                    - Col
+                  </button>
+                  <button
+                    type="button"
+                    onClick={addTableColumn}
+                    disabled={draft.table.headers.length >= 6}
+                    className="px-2 py-0.5 rounded-lg bg-white border border-sky-200 text-[10px] font-bold text-sky-700 disabled:opacity-40"
+                  >
+                    + Col
+                  </button>
+                  <button
+                    type="button"
+                    onClick={addTableRow}
+                    className="px-2 py-0.5 rounded-lg bg-sky-500 text-[10px] font-bold text-white"
+                  >
+                    + Row
+                  </button>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto space-y-1.5 pb-1">
+                <div
+                  className="grid gap-1"
+                  style={{
+                    gridTemplateColumns: `repeat(${draft.table.headers.length}, minmax(70px, 1fr)) 24px`,
+                  }}
+                >
+                  {draft.table.headers.map((h, ci) => (
+                    <input
+                      key={ci}
+                      type="text"
+                      value={h}
+                      onChange={(e) => updateTableHeader(ci, e.target.value)}
+                      placeholder={`Col ${ci + 1}`}
+                      className="glass-input rounded-lg px-2 py-1 text-[11px] font-extrabold bg-slate-100/90"
+                    />
+                  ))}
+                  <div />
+                </div>
+
+                {draft.table.rows.map((row, ri) => (
+                  <div
+                    key={ri}
+                    className="grid gap-1 items-center"
+                    style={{
+                      gridTemplateColumns: `repeat(${draft.table!.headers.length}, minmax(70px, 1fr)) 24px`,
+                    }}
+                  >
+                    {draft.table!.headers.map((_, ci) => (
+                      <input
+                        key={ci}
+                        type="text"
+                        value={row[ci] ?? ''}
+                        onChange={(e) => updateTableCell(ri, ci, e.target.value)}
+                        placeholder="..."
+                        className="glass-input rounded-lg px-2 py-1 text-[11px]"
+                      />
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => removeTableRow(ri)}
+                      disabled={draft.table!.rows.length <= 1}
+                      className="flex justify-center text-slate-400 hover:text-rose-500 disabled:opacity-30"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Monospace Code / Formula Box */}
+        <div className="rounded-2xl bg-slate-100/80 border border-slate-200/80 p-3 space-y-2">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Code2 className="w-4 h-4 text-slate-700" />
+              <div>
+                <div className="text-xs font-extrabold text-slate-800">
+                  Code / SQL / Formula Box
+                </div>
+                <div className="text-[10px] text-slate-500">
+                  Crisp monospace block for SQL, HTML, or Calc formulas
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const next = !showCodeBox;
+                setShowCodeBox(next);
+                if (!next) setDraft({ ...draft, codeBlock: undefined });
+              }}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                showCodeBox
+                  ? 'bg-slate-900 text-white'
+                  : 'bg-white text-slate-700 border border-slate-200'
+              }`}
+            >
+              {showCodeBox ? 'Remove' : '+ Add Code'}
+            </button>
+          </div>
+
+          {showCodeBox && (
+            <textarea
+              rows={3}
+              value={draft.codeBlock || ''}
+              onChange={(e) => setDraft({ ...draft, codeBlock: e.target.value })}
+              placeholder="e.g. SELECT Name, Marks FROM Students WHERE Marks > 80;"
+              className="glass-input w-full rounded-xl p-2.5 text-[11px] font-mono text-slate-800"
+            />
+          )}
+        </div>
+
         {/* MCQ Options */}
         {draft.type === 'mcq' && (
           <div className="space-y-1.5">
@@ -433,7 +887,7 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
           </div>
         )}
 
-        {/* Sub-Parts (used for Short/Long/Passage) */}
+        {/* Sub-Parts */}
         {draft.type !== 'mcq' && draft.type !== 'match' && draft.type !== 'assertion' && (
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
@@ -500,7 +954,9 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                   }
                 }}
                 className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
-                  showOrBox ? 'bg-pink-500 text-white' : 'bg-white text-pink-600 border border-pink-200'
+                  showOrBox
+                    ? 'bg-pink-500 text-white'
+                    : 'bg-white text-pink-600 border border-pink-200'
                 }`}
               >
                 {showOrBox ? 'Remove' : '+ Add OR'}
@@ -549,6 +1005,11 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
               ...draft,
               orText: showOrBox && draft.orText?.trim() ? draft.orText.trim() : undefined,
               orAnswer: showOrBox && draft.orAnswer?.trim() ? draft.orAnswer.trim() : undefined,
+              table: showTableBox ? draft.table : undefined,
+              codeBlock:
+                showCodeBox && draft.codeBlock?.trim() ? draft.codeBlock.trim() : undefined,
+              numberGrid: showNumberGrid ? draft.numberGrid : undefined,
+              graphGrid: showGraphGrid ? draft.graphGrid : undefined,
             });
             onClose();
           }}
