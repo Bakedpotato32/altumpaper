@@ -132,13 +132,13 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
   const [presetTime, setPresetTime] = useState(meta.time);
   const [presetReadingNote, setPresetReadingNote] = useState(Boolean(meta.readingTimeNote));
   const [presetHeaderStyle, setPresetHeaderStyle] = useState<HeaderStyle>(
-    layout.headerStyle || 'classic'
+    layout?.headerStyle || 'classic'
   );
   const [presetWorksheetMode, setPresetWorksheetMode] = useState<
     'off' | 'single' | 'fourLine'
   >(
-    layout.worksheetMode
-      ? layout.worksheetLineStyle === 'fourLine'
+    layout?.worksheetMode
+      ? layout?.worksheetLineStyle === 'fourLine'
         ? 'fourLine'
         : 'single'
       : 'off'
@@ -148,7 +148,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
   const [newBpName, setNewBpName] = useState('');
 
   const isVerbatim = promptConfig.verbatimBookOnly !== false;
-  const allPresets = [...BOARD_PRESETS_2026, ...customPresets];
+  const allPresets = [...BOARD_PRESETS_2026, ...(Array.isArray(customPresets) ? customPresets : [])];
 
   useEffect(() => {
     onSheetToggle?.(showHeaderSheet || showAddSchool || showNewPresetSheet);
@@ -218,10 +218,10 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
     setPresetMarks(blueprintTotal > 0 ? blueprintTotal : meta.maxMarks);
     setPresetTime(meta.time);
     setPresetReadingNote(Boolean(meta.readingTimeNote));
-    setPresetHeaderStyle(layout.headerStyle || 'classic');
+    setPresetHeaderStyle(layout?.headerStyle || 'classic');
     setPresetWorksheetMode(
-      layout.worksheetMode
-        ? layout.worksheetLineStyle === 'fourLine'
+      layout?.worksheetMode
+        ? layout?.worksheetLineStyle === 'fourLine'
           ? 'fourLine'
           : 'single'
         : 'off'

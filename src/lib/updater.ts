@@ -1,4 +1,5 @@
-import { Capacitor, PluginListenerHandle, registerPlugin } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
+import type { PluginListenerHandle } from '@capacitor/core';
 import pkg from '../../package.json';
 
 export const APP_VERSION = pkg.version || '5.1.0';

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import type { FigureAlign } from '../lib/types';
 import {
   Check,
   Crop,
@@ -16,12 +17,12 @@ interface DiagramStudioModalProps {
   isOpen: boolean;
   initialImage?: string;
   initialWidth?: number;
-  initialAlign?: 'left' | 'center' | 'right';
+  initialAlign?: FigureAlign;
   onClose: () => void;
   onSave: (data: {
     diagram?: string;
     diagramWidth: number;
-    diagramAlign: 'left' | 'center' | 'right';
+    diagramAlign: FigureAlign;
   }) => void;
 }
 
@@ -57,7 +58,7 @@ export const DiagramStudioModal: React.FC<DiagramStudioModalProps> = ({
   const [pinStyle, setPinStyle] = useState<PinStyle>('alpha');
 
   const [widthPct, setWidthPct] = useState(initialWidth);
-  const [align, setAlign] = useState<'left' | 'center' | 'right'>(initialAlign);
+  const [align, setAlign] = useState<FigureAlign>(initialAlign);
   const [activeTool, setActiveTool] = useState<'ink' | 'crop' | 'pins'>('ink');
 
   const imgRef = useRef<HTMLImageElement | null>(null);

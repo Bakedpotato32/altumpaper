@@ -82,10 +82,9 @@ jobs:
           tag_name: v${{ steps.pkg.outputs.version }}
           name: AltumPaper v${{ steps.pkg.outputs.version }}
           body: |
-            - Permanent Release Signing (seamless in-app updates, no debug warnings)
-            - Live APK download progress bar (MB & %) + Save APK to Downloads
-            - Custom Named Exam Presets with tap-to-unselect & layout linking
-            - 1-Tap Class & Subject chips + Quick Add Q button in A4 Studio
-            - Sleek Altumcore / Karan branding, subtle haptics & oversized-block pre-flight check
+            - Pinned collapsible A4 Studio toolbar & sticky Page Jumper
+            - MS Word-style tap-to-select, drag-to-resize, shift & text wrap (Wrap L / Wrap R) for all figures
+            - 10-Generator SVG Visual Studio (Clock, Abacus, Fractions, Number Line, 2D Geometry, Angle/Protractor, Base-10, Thermometer, Bar Graph & Science Circuit/Optics)
+            - Permanently signed Release APK with live download progress bar & Save APK to Downloads
           files: AltumPaper-v${{ steps.pkg.outputs.version }}.apk
           make_latest: true

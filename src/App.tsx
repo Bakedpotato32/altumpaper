@@ -19,7 +19,7 @@ import { QuestionEditorModal } from './components/QuestionEditorModal';
 import { SetupScreen } from './components/SetupScreen';
 import { SplashScreen } from './components/SplashScreen';
 import { VaultScreen } from './components/VaultScreen';
-import { DEFAULT_BLUEPRINT, createDemoPaper } from './lib/presets';
+import { DEFAULT_BLUEPRINT, DEFAULT_LAYOUT, createDemoPaper } from './lib/presets';
 import { buildAIPrompt } from './lib/promptGenerator';
 import { generateShuffledSet } from './lib/shuffler';
 import {
@@ -39,19 +39,28 @@ import {
   saveQuestionToBank,
   saveSchools,
 } from './lib/storage';
-import {
+import type {
   BankQuestion,
   BlueprintTemplate,
   BoardPreset,
   ExamPaper,
+  FigureAlign,
   PromptConfig,
   QuestionItem,
   QuestionSection,
   SchoolPreset,
 } from './lib/types';
-import { UpdateInfo, checkForAppUpdate } from './lib/updater';
+import { checkForAppUpdate } from './lib/updater';
+import type { UpdateInfo } from './lib/updater';
 
 type Tab = 'setup' | 'studio' | 'vault';
+
+function normalizePaper(p: ExamPaper): ExamPaper {
+  return {
+    ...p,
+    layout: { ...DEFAULT_LAYOUT, ...(p.layout || {}) },
+  };
+}
 
 export default function App() {
   const [showSplash, setShowSplash] = useState(true);
@@ -64,7 +73,7 @@ export default function App() {
 
   const [paper, setPaper] = useState<ExamPaper>(() => {
     const saved = loadVault();
-    return saved.length > 0 ? saved[0] : createDemoPaper();
+    return saved.length > 0 ? normalizePaper(saved[0]) : createDemoPaper();
   });
 
   const [past, setPast] = useState<ExamPaper[]>([]);
@@ -75,6 +84,7 @@ export default function App() {
     chaptersRange: 'Lesson 4 to Lesson 8',
     extraNotes: '',
     includeAnswers: true,
+    verbatimBookOnly: true,
     blueprint: DEFAULT_BLUEPRINT,
   });
 
@@ -110,15 +120,10 @@ export default function App() {
 
   const showToast = (msg: string) => setToast(msg);
 
-  // Silent background check for GitHub Release updates on launch
   useEffect(() => {
     checkForAppUpdate()
-      .then((info) => {
-        setUpdateInfo(info);
-      })
-      .catch(() => {
-        // Offline or no release yet — fail silently
-      });
+      .then((info) => setUpdateInfo(info))
+      .catch(() => {});
   }, []);
 
   const updatePaper = (next: ExamPaper | ((prev: ExamPaper) => ExamPaper)) => {
@@ -126,14 +131,14 @@ export default function App() {
       const resolved = typeof next === 'function' ? next(prev) : next;
       setPast((h) => [...h.slice(-24), prev]);
       setFuture([]);
-      return resolved;
+      return normalizePaper(resolved);
     });
   };
 
   const loadPaperClean = (next: ExamPaper) => {
     setPast([]);
     setFuture([]);
-    setPaper(next);
+    setPaper(normalizePaper(next));
   };
 
   const handleUndo = () => {
@@ -141,7 +146,7 @@ export default function App() {
     const previous = past[past.length - 1];
     setPast((h) => h.slice(0, -1));
     setFuture((f) => [paper, ...f.slice(0, 24)]);
-    setPaper(previous);
+    setPaper(normalizePaper(previous));
     showToast('Undone');
   };
 
@@ -150,7 +155,7 @@ export default function App() {
     const next = future[0];
     setFuture((f) => f.slice(1));
     setPast((h) => [...h.slice(-24), paper]);
-    setPaper(next);
+    setPaper(normalizePaper(next));
     showToast('Redone');
   };
 
@@ -248,7 +253,7 @@ export default function App() {
   const handleSaveDiagram = (data: {
     diagram?: string;
     diagramWidth: number;
-    diagramAlign: 'left' | 'center' | 'right';
+    diagramAlign: FigureAlign;
   }) => {
     if (!diagramTarget) return;
     const updatedQ: QuestionItem = {
@@ -344,7 +349,13 @@ export default function App() {
 
   const handleBackupVault = async () => {
     try {
-      const res = await exportBackupToDownloads(schools, vault, questionBank, blueprints, customPresets);
+      const res = await exportBackupToDownloads(
+        schools,
+        vault,
+        questionBank,
+        blueprints,
+        customPresets
+      );
       showToast(`Backup saved: ${res.savedPath}`);
     } catch (err: any) {
       showToast(`Backup failed: ${err?.message || 'Try again'}`);
@@ -393,11 +404,11 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen liquid-bg relative overflow-x-hidden">
+    <div className="min-h-screen liquid-bg relative overflow-x-clip">
       {showSplash && <SplashScreen onDone={() => setShowSplash(false)} />}
 
-      {/* Top Glass Header (Tap Logo/Title for About, WhatsApp & Updates) */}
-      <header className="no-print sticky top-0 z-20 px-3 pt-3 pb-2">
+      {/* Top Glass Header */}
+      <header className="no-print sticky top-0 z-40 px-3 pt-3 pb-2">
         <div className="max-w-2xl mx-auto glass-pill rounded-[24px] px-3.5 py-2 flex items-center justify-between gap-2">
           <button
             type="button"
@@ -435,7 +446,6 @@ export default function App() {
         </div>
       </header>
 
-      {/* Auto-Update Banner (Appears automatically when a new GitHub Release is live) */}
       {updateInfo?.hasUpdate && (
         <div className="no-print max-w-2xl mx-auto px-3 pb-2">
           <button
@@ -461,11 +471,20 @@ export default function App() {
               schools={schools}
               onUpdateSchools={handleUpdateSchools}
               meta={paper.meta}
-              onChangeMeta={(meta) => updatePaper({ ...paper, meta })}
+              onChangeMeta={(meta) => updatePaper((prev) => ({ ...prev, meta }))}
+              layout={paper.layout}
+              onChangeLayout={(patch) =>
+                updatePaper((prev) => ({
+                  ...prev,
+                  layout: { ...prev.layout, ...patch },
+                }))
+              }
               promptConfig={promptConfig}
               onChangePromptConfig={setPromptConfig}
               blueprints={blueprints}
               onUpdateBlueprints={handleUpdateBlueprints}
+              customPresets={customPresets}
+              onUpdateCustomPresets={handleUpdateCustomPresets}
               onSheetToggle={setSetupSheetOpen}
               onOpenPrompt={() => setShowPromptModal(true)}
               onOpenImport={() => setShowImportModal(true)}

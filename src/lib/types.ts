@@ -12,6 +12,7 @@ export type QuestionType =
 export type HeaderStyle = 'classic' | 'cbse' | 'compact';
 export type SetCode = '' | 'A' | 'B' | 'C' | 'D';
 export type WorksheetLineStyle = 'single' | 'fourLine';
+export type FigureAlign = 'left' | 'center' | 'right' | 'wrap-left' | 'wrap-right';
 
 export interface SchoolPreset {
   id: string;
@@ -89,26 +90,87 @@ export interface GraphGrid {
   rows: number;
   cols: number;
   showAxes?: boolean;
+  widthPct?: number;
+  align?: FigureAlign;
+  offsetX?: number;
 }
 
 export interface FigureBox {
   caption?: string;
-  widthPct?: number; // 25 - 80%
+  widthPct?: number;
+  align?: FigureAlign;
+  offsetX?: number;
 }
 
+export type MathVisualKind =
+  | 'clock'
+  | 'abacus'
+  | 'fraction'
+  | 'numberline'
+  | 'geometry'
+  | 'angle'
+  | 'base10'
+  | 'thermometer'
+  | 'bargraph'
+  | 'science';
+
 export interface MathVisual {
-  kind: 'clock' | 'abacus' | 'fraction';
-  // Clock
+  kind: MathVisualKind;
+  // 1. Clock
   hours?: number;
   minutes?: number;
-  // Abacus
+  blankClock?: boolean;
+  clockNumerals?: 'arabic' | 'roman' | 'none';
+  // 2. Abacus
+  abacusRods?: 2 | 3 | 4;
+  thousands?: number;
   hundreds?: number;
   tens?: number;
   ones?: number;
-  // Fraction
-  fractionShape?: 'circle' | 'bar';
+  blankAbacus?: boolean;
+  // 3. Fraction
+  fractionShape?: 'circle' | 'bar' | 'grid';
   totalParts?: number;
   shadedParts?: number;
+  fractionFill?: 'hatch' | 'solid' | 'dots';
+  // 4. Number Line
+  nlStart?: number;
+  nlEnd?: number;
+  nlStep?: number;
+  nlShowMark?: boolean;
+  nlMark?: number;
+  nlJumpTo?: number;
+  // 5. Geometry
+  geoShape?: 'triangle' | 'right-triangle' | 'rectangle' | 'square' | 'circle' | 'parallel';
+  geoVertices?: string;
+  geoLabel1?: string;
+  geoLabel2?: string;
+  geoLabel3?: string;
+  // 6. Angle & Protractor
+  angleDeg?: number;
+  angleShowLabel?: boolean;
+  angleProtractor?: boolean;
+  angleVertex?: string;
+  // 7. Base-10 Blocks
+  b10Hundreds?: number;
+  b10Tens?: number;
+  b10Ones?: number;
+  // 8. Thermometer
+  tempValue?: number;
+  tempMin?: number;
+  tempMax?: number;
+  tempShowLabel?: boolean;
+  // 9. Bar Graph
+  barTitle?: string;
+  barData?: string;
+  // 10. Science Circuit & Optics
+  sciKind?: 'circuit' | 'concave-mirror' | 'convex-mirror' | 'convex-lens';
+  sciSwitchClosed?: boolean;
+  sciShowLabels?: boolean;
+  // Interactive layout (Batch 2)
+  widthPct?: number;
+  align?: FigureAlign;
+  offsetX?: number;
 }
 
 export interface QuestionItem {
@@ -122,7 +184,8 @@ export interface QuestionItem {
   answer?: string;
   diagram?: string;
   diagramWidth?: number;
-  diagramAlign?: 'left' | 'center' | 'right';
+  diagramAlign?: FigureAlign;
+  diagramOffsetX?: number;
   orText?: string;
   orSubParts?: string[];
   orAnswer?: string;

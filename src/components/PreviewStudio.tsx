@@ -6,7 +6,9 @@ import {
   Bookmark,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
+  ChevronUp,
   ChevronRight,
   FilePlus,
   CircleDot,
@@ -42,13 +44,15 @@ import {
 } from 'lucide-react';
 import { exportPagesToPDF } from '../lib/pdfExport';
 import { hapticSuccess, hapticTap, hapticWarn } from '../lib/haptics';
-import { PreflightIssue, runPreflightCheck } from '../lib/preflight';
+import { runPreflightCheck } from '../lib/preflight';
+import type { PreflightIssue } from '../lib/preflight';
 import { ASSERTION_OPTIONS_EN, ASSERTION_OPTIONS_HI, READING_TIME_NOTES } from '../lib/presets';
 import { exportProjectorQuizHTML } from '../lib/quizExport';
 import { generateShuffledSet } from '../lib/shuffler';
 import { calculatePaperMarks, calculateSectionMarks, triggerPrintPDF } from '../lib/storage';
 import {
   ExamPaper,
+  FigureAlign,
   GraphGrid,
   HeaderStyle,
   LayoutSettings,
@@ -57,6 +61,9 @@ import {
   SetCode,
   WorksheetLineStyle,
 } from '../lib/types';
+import { FigureDock } from './FigureDock';
+import type { FigureKind } from './FigureDock';
+import { InteractiveFigure } from './InteractiveFigure';
 import { MathText } from './MathText';
 import { FigureBoxView, MathVisualSvg } from './MathVisualSvg';
 import { OmrSheetModal } from './OmrSheetModal';
@@ -146,6 +153,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
 
   const [selectedQ, setSelectedQ] = useState<{ secId: string; qId: string } | null>(null);
   const [selectedSecId, setSelectedSecId] = useState<string | null>(null);
+  const [selectedFigure, setSelectedFigure] = useState<{ secId: string; qId: string; kind: FigureKind } | null>(null);
   const [inlineEditQId, setInlineEditQId] = useState<string | null>(null);
 
   const [shuffleMcqOpts, setShuffleMcqOpts] = useState(true);
@@ -160,6 +168,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   const pageRefs = useRef<(HTMLDivElement | null)[]>([]);
   const pageCardRefs = useRef<(HTMLDivElement | null)[]>([]);
   const [activePageIdx, setActivePageIdx] = useState(0);
+  const [compactToolbar, setCompactToolbar] = useState(false);
   const [pages, setPages] = useState<number[][]>([[]]);
   const [oversizedIssues, setOversizedIssues] = useState<PreflightIssue[]>([]);
 
@@ -381,7 +390,8 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         showReorder ||
         showOmrModal ||
         Boolean(selectedQ) ||
-        Boolean(selectedSecId)
+        Boolean(selectedSecId) ||
+        Boolean(selectedFigure)
     );
   }, [
     showLayoutSheet,
@@ -391,6 +401,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
     showOmrModal,
     selectedQ,
     selectedSecId,
+    selectedFigure,
     onSheetToggle,
   ]);
 
@@ -408,6 +419,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   const clearSelection = () => {
     setSelectedQ(null);
     setSelectedSecId(null);
+    setSelectedFigure(null);
     setInlineEditQId(null);
   };
 
@@ -817,6 +829,99 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
       })()
     : null;
 
+
+  const getFigureProps = (q: QuestionItem, kind: FigureKind): { widthPct: number; align: FigureAlign; offsetX: number } => {
+    if (kind === 'diagram') {
+      return {
+        widthPct: q.diagramWidth || 45,
+        align: q.diagramAlign || 'center',
+        offsetX: q.diagramOffsetX || 0,
+      };
+    }
+    if (kind === 'figureBox') {
+      return {
+        widthPct: q.figureBox?.widthPct || 42,
+        align: q.figureBox?.align || 'center',
+        offsetX: q.figureBox?.offsetX || 0,
+      };
+    }
+    if (kind === 'mathVisual') {
+      const k = q.mathVisual?.kind;
+      const defW =
+        k === 'numberline' || k === 'bargraph'
+          ? 56
+          : k === 'science' || k === 'base10'
+          ? 48
+          : k === 'geometry' || k === 'angle' || k === 'abacus'
+          ? 36
+          : k === 'fraction' && q.mathVisual?.fractionShape === 'bar'
+          ? 44
+          : k === 'thermometer'
+          ? 18
+          : 22;
+      return {
+        widthPct: q.mathVisual?.widthPct || defW,
+        align: q.mathVisual?.align || 'center',
+        offsetX: q.mathVisual?.offsetX || 0,
+      };
+    }
+    return {
+      widthPct: q.graphGrid?.widthPct || 65,
+      align: q.graphGrid?.align || 'center',
+      offsetX: q.graphGrid?.offsetX || 0,
+    };
+  };
+
+  const updateFigureProps = (
+    secId: string,
+    q: QuestionItem,
+    kind: FigureKind,
+    patch: { widthPct?: number; align?: FigureAlign; offsetX?: number }
+  ) => {
+    if (kind === 'diagram') {
+      updateQuestionInline(secId, q.id, {
+        ...(patch.widthPct !== undefined ? { diagramWidth: patch.widthPct } : {}),
+        ...(patch.align !== undefined ? { diagramAlign: patch.align } : {}),
+        ...(patch.offsetX !== undefined ? { diagramOffsetX: patch.offsetX } : {}),
+      });
+    } else if (kind === 'figureBox' && q.figureBox) {
+      updateQuestionInline(secId, q.id, { figureBox: { ...q.figureBox, ...patch } });
+    } else if (kind === 'mathVisual' && q.mathVisual) {
+      updateQuestionInline(secId, q.id, { mathVisual: { ...q.mathVisual, ...patch } });
+    } else if (kind === 'graphGrid' && q.graphGrid) {
+      updateQuestionInline(secId, q.id, { graphGrid: { ...q.graphGrid, ...patch } });
+    }
+  };
+
+  const removeFigure = (secId: string, qId: string, kind: FigureKind) => {
+    hapticWarn();
+    if (kind === 'diagram') {
+      updateQuestionInline(secId, qId, { diagram: undefined });
+    } else if (kind === 'figureBox') {
+      updateQuestionInline(secId, qId, { figureBox: undefined });
+    } else if (kind === 'mathVisual') {
+      updateQuestionInline(secId, qId, { mathVisual: undefined });
+    } else if (kind === 'graphGrid') {
+      updateQuestionInline(secId, qId, { graphGrid: undefined });
+    }
+    setSelectedFigure(null);
+    onToast('Figure removed (tap Undo to restore)');
+  };
+
+  const activeFigure = selectedFigure
+    ? (() => {
+        const sec = paper.sections.find((s) => s.id === selectedFigure.secId);
+        const q = sec?.questions.find((item) => item.id === selectedFigure.qId);
+        if (!sec || !q) return null;
+        return {
+          sec,
+          q,
+          kind: selectedFigure.kind,
+          ...getFigureProps(q, selectedFigure.kind),
+        };
+      })()
+    : null;
+
   const renderSetBadge = () =>
     meta.setCode ? (
       <span className="px-2 py-0.5 border-[1.2pt] border-black font-extrabold uppercase text-[9pt] shrink-0">
@@ -861,12 +966,10 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
     const midY = Math.floor(grid.rows / 2) * cell;
 
     return (
-      <div className="my-2 flex justify-center">
+      <div className="w-full">
         <svg
-          width={width}
-          height={height}
           viewBox={`0 0 ${width} ${height}`}
-          className="max-w-full border border-black bg-white"
+          className="w-full h-auto block border border-black bg-white"
         >
           {Array.from({ length: grid.cols + 1 }).map((_, c) => (
             <line
@@ -1360,6 +1463,59 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
     const { sec, q, globalQNum } = blk;
     const isSelected = !isStatic && selectedQ?.secId === sec.id && selectedQ?.qId === q.id;
     const isInlineEditing = !isStatic && inlineEditQId === q.id;
+
+    const renderInteractiveFig = (kind: FigureKind, onlyWrapped: boolean) => {
+      if (kind === 'diagram' && !q.diagram) return null;
+      if (kind === 'figureBox' && !q.figureBox) return null;
+      if (kind === 'mathVisual' && !q.mathVisual) return null;
+      if (kind === 'graphGrid' && !q.graphGrid) return null;
+
+      const props = getFigureProps(q, kind);
+      const isWrapped = props.align === 'wrap-left' || props.align === 'wrap-right';
+      if (onlyWrapped !== isWrapped) return null;
+
+      const isFigSelected =
+        !isStatic &&
+        selectedFigure?.secId === sec.id &&
+        selectedFigure?.qId === q.id &&
+        selectedFigure?.kind === kind;
+
+      return (
+        <InteractiveFigure
+          key={`fig-${kind}-${q.id}`}
+          isStatic={isStatic}
+          isSelected={isFigSelected}
+          widthPct={props.widthPct}
+          align={props.align}
+          offsetX={props.offsetX}
+          onSelect={() => {
+            hapticTap();
+            setSelectedQ(null);
+            setSelectedSecId(null);
+            setInlineEditQId(null);
+            setSelectedFigure({ secId: sec.id, qId: q.id, kind });
+          }}
+          onChangeWidth={(nextW) => updateFigureProps(sec.id, q, kind, { widthPct: nextW })}
+        >
+          {kind === 'diagram' && q.diagram && (
+            <img
+              src={q.diagram}
+              alt="Question Diagram"
+              onLoad={() => recomputePages()}
+              className="w-full h-auto block object-contain"
+            />
+          )}
+          {kind === 'figureBox' && q.figureBox && (
+            <FigureBoxView box={q.figureBox} fillContainer />
+          )}
+          {kind === 'mathVisual' && q.mathVisual && (
+            <MathVisualSvg visual={q.mathVisual} fillContainer />
+          )}
+          {kind === 'graphGrid' && q.graphGrid && renderGraphSvg(q.graphGrid)}
+        </InteractiveFigure>
+      );
+    };
+
     const alignClass =
       q.diagramAlign === 'left'
         ? 'justify-start'
@@ -1383,6 +1539,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
           e.stopPropagation();
           if (isInlineEditing) return;
           setSelectedSecId(null);
+          setSelectedFigure(null);
           setSelectedQ(isSelected ? null : { secId: sec.id, qId: q.id });
         }}
         onDoubleClick={(e) => {
@@ -1494,7 +1651,11 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                 )}
               </div>
             ) : (
-              <>
+              <div className="flow-root">
+                {renderInteractiveFig('diagram', true)}
+                {renderInteractiveFig('mathVisual', true)}
+                {renderInteractiveFig('figureBox', true)}
+                {renderInteractiveFig('graphGrid', true)}
                 {q.text && (
                   <div>
                     <MathText text={q.text} />
@@ -1560,11 +1721,9 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                   </div>
                 )}
 
-                {q.graphGrid && renderGraphSvg(q.graphGrid)}
-
-                {q.figureBox && <FigureBoxView box={q.figureBox} />}
-
-                {q.mathVisual && <MathVisualSvg visual={q.mathVisual} />}
+                {renderInteractiveFig('graphGrid', false)}
+                {renderInteractiveFig('figureBox', false)}
+                {renderInteractiveFig('mathVisual', false)}
 
                 {q.table && (q.table.headers.length > 0 || q.table.rows.length > 0) && (
                   <table className="w-full mt-1.5 mb-1 border-collapse border border-black">
@@ -1627,17 +1786,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                   </pre>
                 )}
 
-                {q.diagram && (
-                  <div className={`flex ${alignClass} my-1.5`}>
-                    <img
-                      src={q.diagram}
-                      alt="Question Diagram"
-                      onLoad={() => recomputePages()}
-                      style={{ width: `${q.diagramWidth || 45}%` }}
-                      className="max-w-full object-contain"
-                    />
-                  </div>
-                )}
+                {renderInteractiveFig('diagram', false)}
 
                 {q.type === 'mcq' && q.options && q.options.length > 0 && (
                   <div className={`grid ${mcqGridClass} gap-x-3 gap-y-0.5 mt-1 pl-1`}>
@@ -1726,7 +1875,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                   !hasSubParts &&
                   q.type !== 'passage' &&
                   renderWritingLines(q.type === 'long' ? longLines : shortLines)}
-              </>
+              </div>
             )}
           </div>
 
@@ -2022,249 +2171,295 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         </div>
       </div>
 
-      {/* Clean 2-Row Studio Toolbar */}
+      {/* Pinned Collapsible Studio Toolbar + Sticky Page Jumper */}
       <div
         onClick={(e) => e.stopPropagation()}
-        className="no-print liquid-surface rounded-[26px] p-3 space-y-2.5"
+        className="no-print sticky top-[62px] z-30 space-y-1.5"
       >
-        {/* Row 1: Status + History + Primary Export PDF */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => marksDiff !== 0 && updateMetaField('maxMarks', actualMarks)}
-              className={`btn-bouncy px-2.5 py-2 rounded-2xl text-xs font-extrabold flex items-center gap-1 border ${
-                marksDiff === 0
-                  ? 'bg-emerald-500/12 text-emerald-700 border-emerald-200'
-                  : 'bg-amber-500/15 text-amber-800 border-amber-300'
-              }`}
-            >
-              {marksDiff === 0 ? (
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
-              ) : (
-                <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
-              )}
-              {actualMarks}/{meta.maxMarks}m
-            </button>
+        <div className="liquid-surface rounded-[24px] p-2.5 space-y-2 shadow-lg shadow-slate-900/5">
+          {/* Row 1: Always-Visible Compact Strip */}
+          <div className="flex items-center justify-between gap-1.5">
+            <div className="flex items-center gap-1 min-w-0">
+              <button
+                type="button"
+                onClick={() => marksDiff !== 0 && updateMetaField('maxMarks', actualMarks)}
+                className={`btn-bouncy px-2.5 py-1.5 rounded-2xl text-xs font-extrabold flex items-center gap-1 border shrink-0 ${
+                  marksDiff === 0
+                    ? 'bg-emerald-500/12 text-emerald-700 border-emerald-200'
+                    : 'bg-amber-500/15 text-amber-800 border-amber-300'
+                }`}
+              >
+                {marksDiff === 0 ? (
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                ) : (
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
+                )}
+                {actualMarks}/{meta.maxMarks}m
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setShowPreflight(true)}
-              title="Pre-Flight Check"
-              className={`btn-bouncy p-2 rounded-2xl border ${
-                preflightIssues.length === 0
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-600'
-                  : 'bg-amber-50 border-amber-300 text-amber-600'
-              }`}
-            >
-              <ShieldCheck className="w-4 h-4" />
-            </button>
+              <button
+                type="button"
+                onClick={() => setShowPreflight(true)}
+                title="Pre-Flight Check"
+                className={`btn-bouncy p-1.5 rounded-2xl border shrink-0 ${
+                  preflightIssues.length === 0
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-600'
+                    : 'bg-amber-50 border-amber-300 text-amber-600'
+                }`}
+              >
+                <ShieldCheck className="w-4 h-4" />
+              </button>
 
-            <button
-              type="button"
-              disabled={!canUndo}
-              onClick={onUndo}
-              title="Undo"
-              className="btn-bouncy p-2 rounded-2xl bg-white border border-slate-200 text-slate-700 disabled:opacity-30"
-            >
-              <Undo2 className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              disabled={!canRedo}
-              onClick={onRedo}
-              title="Redo"
-              className="btn-bouncy p-2 rounded-2xl bg-white border border-slate-200 text-slate-700 disabled:opacity-30"
-            >
-              <Redo2 className="w-4 h-4" />
-            </button>
-          </div>
-
-          <button
-            type="button"
-            disabled={isExporting}
-            onClick={handleExportPDF}
-            className="btn-bouncy px-4 py-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-sky-500 disabled:opacity-60 text-white text-xs font-extrabold shadow-md shadow-sky-200 flex items-center gap-1.5"
-          >
-            {isExporting ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <Download className="w-4 h-4" />
-            )}
-            {isExporting ? `Page ${exportProgress || '...'}` : `Export PDF (${totalDisplayPages}p)`}
-          </button>
-        </div>
-
-        {/* Row 2: 5-Button Stacked Icon Studio Toolbar (+ Q Shortcut) */}
-        <div className="grid grid-cols-5 gap-1.5">
-          <button
-            type="button"
-            onClick={handleQuickAddQuestion}
-            className="btn-bouncy py-1.5 rounded-2xl bg-slate-900 text-white text-[10px] font-extrabold flex flex-col items-center justify-center gap-0.5 shadow-sm"
-          >
-            <Plus className="w-3.5 h-3.5" /> Add Q
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              hapticTap();
-              const next = !isWorksheet;
-              updateLayout({ worksheetMode: next });
-              onToast(next ? 'Worksheet Lines ON' : 'Worksheet Lines OFF');
-            }}
-            className={`btn-bouncy py-1.5 rounded-2xl text-[10px] font-bold flex flex-col items-center justify-center gap-0.5 border ${
-              isWorksheet
-                ? 'bg-emerald-500 text-white border-emerald-500 shadow-sm'
-                : 'bg-white text-slate-700 border-slate-200'
-            }`}
-          >
-            <PenLine className="w-3.5 h-3.5" /> Lines
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              hapticTap();
-              updateLayout({ showAnswerKey: !layout.showAnswerKey });
-            }}
-            className={`btn-bouncy py-1.5 rounded-2xl text-[10px] font-bold flex flex-col items-center justify-center gap-0.5 border ${
-              layout.showAnswerKey
-                ? 'bg-gradient-to-r from-amber-500 to-pink-500 text-white border-transparent shadow-sm'
-                : 'bg-white text-slate-700 border-slate-200'
-            }`}
-          >
-            <KeyRound className="w-3.5 h-3.5" /> Key
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              hapticTap();
-              setShowReorder(true);
-            }}
-            className="btn-bouncy py-1.5 rounded-2xl bg-white text-slate-700 border border-slate-200 text-[10px] font-bold flex flex-col items-center justify-center gap-0.5"
-          >
-            <ListOrdered className="w-3.5 h-3.5 text-sky-500" /> Order
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              hapticTap();
-              setShowLayoutSheet(true);
-            }}
-            className="btn-bouncy py-1.5 rounded-2xl bg-white text-slate-700 border border-slate-200 text-[10px] font-bold flex flex-col items-center justify-center gap-0.5"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5 text-pink-500" /> Layout
-          </button>
-        </div>
-
-        {/* Slim Zoom & Auto-Fit Row */}
-        <div className="flex items-center justify-between pt-0.5 px-0.5 text-[11px] text-slate-500">
-          <div className="flex items-center gap-1.5 min-w-0">
-            {!layout.twoUp ? (
-              <div className="flex items-center gap-1">
-                <span className="text-[10px] font-extrabold text-slate-500 flex items-center gap-0.5 mr-0.5">
-                  {isAutoFitting ? (
-                    <Loader2 className="w-3 h-3 animate-spin text-sky-500" />
-                  ) : (
-                    <Sparkles className="w-3 h-3 text-sky-500" />
-                  )}
-                  Fit:
-                </span>
-                {([1, 2, 4] as const).map((tp) => (
+              {!compactToolbar ? (
+                <>
                   <button
-                    key={tp}
                     type="button"
-                    disabled={isAutoFitting}
-                    onClick={() => handleAutoFit(tp)}
-                    className={`btn-bouncy px-2 py-1 rounded-full text-[10px] font-extrabold border ${
-                      pages.length === tp
-                        ? 'bg-emerald-500 text-white border-emerald-500'
-                        : 'bg-white text-slate-700 border-slate-200'
-                    }`}
+                    disabled={!canUndo}
+                    onClick={onUndo}
+                    title="Undo"
+                    className="btn-bouncy p-1.5 rounded-2xl bg-white border border-slate-200 text-slate-700 disabled:opacity-30 shrink-0"
                   >
-                    {tp}P
+                    <Undo2 className="w-4 h-4" />
                   </button>
-                ))}
-              </div>
-            ) : (
-              <span className="truncate">2-Up Half-Page Mode Active</span>
-            )}
+                  <button
+                    type="button"
+                    disabled={!canRedo}
+                    onClick={onRedo}
+                    title="Redo"
+                    className="btn-bouncy p-1.5 rounded-2xl bg-white border border-slate-200 text-slate-700 disabled:opacity-30 shrink-0"
+                  >
+                    <Redo2 className="w-4 h-4" />
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleQuickAddQuestion}
+                    title="Quick Add Question"
+                    className="btn-bouncy p-1.5 rounded-2xl bg-slate-900 text-white shrink-0"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      hapticTap();
+                      setShowLayoutSheet(true);
+                    }}
+                    title="Layout & Sets"
+                    className="btn-bouncy p-1.5 rounded-2xl bg-white border border-slate-200 text-pink-500 shrink-0"
+                  >
+                    <SlidersHorizontal className="w-4 h-4" />
+                  </button>
+                </>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                disabled={isExporting}
+                onClick={handleExportPDF}
+                className="btn-bouncy px-3 py-1.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-sky-500 disabled:opacity-60 text-white text-xs font-extrabold shadow-md shadow-sky-200 flex items-center gap-1"
+              >
+                {isExporting ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Download className="w-3.5 h-3.5" />
+                )}
+                {isExporting ? `${exportProgress || '...'}` : `PDF (${totalDisplayPages}p)`}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  hapticTap();
+                  setCompactToolbar((v) => !v);
+                }}
+                title={compactToolbar ? 'Expand toolbar' : 'Shrink toolbar'}
+                className="btn-bouncy p-1.5 rounded-2xl bg-slate-100 text-slate-600"
+              >
+                {compactToolbar ? (
+                  <ChevronDown className="w-4 h-4" />
+                ) : (
+                  <ChevronUp className="w-4 h-4" />
+                )}
+              </button>
+            </div>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => setZoomMul((z) => Math.max(0.85, Number((z - 0.15).toFixed(2))))}
-              className="p-1.5 rounded-xl bg-white border border-slate-200 text-slate-600"
-            >
-              <ZoomOut className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setZoomMul(1)}
-              className="px-1.5 font-bold text-slate-700 text-xs"
-            >
-              {Math.round(zoomMul * 100)}%
-            </button>
-            <button
-              type="button"
-              onClick={() => setZoomMul((z) => Math.min(1.6, Number((z + 0.15).toFixed(2))))}
-              className="p-1.5 rounded-xl bg-white border border-slate-200 text-slate-600"
-            >
-              <ZoomIn className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Quick Page Jumper Bar (for multi-page papers) */}
-      {totalDisplayPages > 1 && !layout.twoUp && (
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className="no-print glass-pill rounded-full px-2 py-1.5 flex items-center gap-1.5 shadow-sm"
-        >
-          <button
-            type="button"
-            disabled={activePageIdx <= 0}
-            onClick={() => jumpToPage(activePageIdx - 1)}
-            className="btn-bouncy p-1.5 rounded-full bg-white text-slate-700 disabled:opacity-30 shrink-0"
-          >
-            <ChevronLeft className="w-3.5 h-3.5" />
-          </button>
-
-          <div className="flex-1 flex items-center gap-1 overflow-x-auto px-0.5">
-            {Array.from({ length: totalDisplayPages }).map((_, idx) => {
-              const isRough = hasRoughWorkPage && idx === totalDisplayPages - 1;
-              return (
+          {/* Expandable Row 2 + Fit/Zoom */}
+          {!compactToolbar && (
+            <>
+              <div className="grid grid-cols-5 gap-1.5">
                 <button
-                  key={idx}
                   type="button"
-                  onClick={() => jumpToPage(idx)}
-                  className={`btn-bouncy shrink-0 px-2.5 py-1 rounded-full text-[11px] font-extrabold transition-colors ${
-                    activePageIdx === idx
-                      ? 'bg-slate-900 text-white shadow-sm'
-                      : 'bg-white/85 text-slate-600 border border-slate-200'
+                  onClick={handleQuickAddQuestion}
+                  className="btn-bouncy py-1.5 rounded-2xl bg-slate-900 text-white text-[10px] font-extrabold flex flex-col items-center justify-center gap-0.5 shadow-sm"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Add Q
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticTap();
+                    const next = !isWorksheet;
+                    updateLayout({ worksheetMode: next });
+                    onToast(next ? 'Worksheet Lines ON' : 'Worksheet Lines OFF');
+                  }}
+                  className={`btn-bouncy py-1.5 rounded-2xl text-[10px] font-bold flex flex-col items-center justify-center gap-0.5 border ${
+                    isWorksheet
+                      ? 'bg-emerald-500 text-white border-emerald-500 shadow-sm'
+                      : 'bg-white text-slate-700 border-slate-200'
                   }`}
                 >
-                  {isRough ? `P${idx + 1} Rough` : `P${idx + 1}`}
+                  <PenLine className="w-3.5 h-3.5" /> Lines
                 </button>
-              );
-            })}
-          </div>
 
-          <button
-            type="button"
-            disabled={activePageIdx >= totalDisplayPages - 1}
-            onClick={() => jumpToPage(activePageIdx + 1)}
-            className="btn-bouncy p-1.5 rounded-full bg-white text-slate-700 disabled:opacity-30 shrink-0"
-          >
-            <ChevronRight className="w-3.5 h-3.5" />
-          </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticTap();
+                    updateLayout({ showAnswerKey: !layout.showAnswerKey });
+                  }}
+                  className={`btn-bouncy py-1.5 rounded-2xl text-[10px] font-bold flex flex-col items-center justify-center gap-0.5 border ${
+                    layout.showAnswerKey
+                      ? 'bg-gradient-to-r from-amber-500 to-pink-500 text-white border-transparent shadow-sm'
+                      : 'bg-white text-slate-700 border-slate-200'
+                  }`}
+                >
+                  <KeyRound className="w-3.5 h-3.5" /> Key
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticTap();
+                    setShowReorder(true);
+                  }}
+                  className="btn-bouncy py-1.5 rounded-2xl bg-white text-slate-700 border border-slate-200 text-[10px] font-bold flex flex-col items-center justify-center gap-0.5"
+                >
+                  <ListOrdered className="w-3.5 h-3.5 text-sky-500" /> Order
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticTap();
+                    setShowLayoutSheet(true);
+                  }}
+                  className="btn-bouncy py-1.5 rounded-2xl bg-white text-slate-700 border border-slate-200 text-[10px] font-bold flex flex-col items-center justify-center gap-0.5"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-pink-500" /> Layout
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between pt-0.5 px-0.5 text-[11px] text-slate-500">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  {!layout.twoUp ? (
+                    <div className="flex items-center gap-1">
+                      <span className="text-[10px] font-extrabold text-slate-500 flex items-center gap-0.5 mr-0.5">
+                        {isAutoFitting ? (
+                          <Loader2 className="w-3 h-3 animate-spin text-sky-500" />
+                        ) : (
+                          <Sparkles className="w-3 h-3 text-sky-500" />
+                        )}
+                        Fit:
+                      </span>
+                      {([1, 2, 4] as const).map((tp) => (
+                        <button
+                          key={tp}
+                          type="button"
+                          disabled={isAutoFitting}
+                          onClick={() => handleAutoFit(tp)}
+                          className={`btn-bouncy px-2 py-1 rounded-full text-[10px] font-extrabold border ${
+                            pages.length === tp
+                              ? 'bg-emerald-500 text-white border-emerald-500'
+                              : 'bg-white text-slate-700 border-slate-200'
+                          }`}
+                        >
+                          {tp}P
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="truncate">2-Up Half-Page Mode Active</span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setZoomMul((z) => Math.max(0.85, Number((z - 0.15).toFixed(2))))}
+                    className="p-1.5 rounded-xl bg-white border border-slate-200 text-slate-600"
+                  >
+                    <ZoomOut className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setZoomMul(1)}
+                    className="px-1.5 font-bold text-slate-700 text-xs"
+                  >
+                    {Math.round(zoomMul * 100)}%
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setZoomMul((z) => Math.min(1.6, Number((z + 0.15).toFixed(2))))}
+                    className="p-1.5 rounded-xl bg-white border border-slate-200 text-slate-600"
+                  >
+                    <ZoomIn className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
         </div>
-      )}
+
+        {/* Sticky Page Jumper Bar */}
+        {totalDisplayPages > 1 && !layout.twoUp && (
+          <div className="glass-pill rounded-full px-2 py-1 flex items-center gap-1.5 shadow-md">
+            <button
+              type="button"
+              disabled={activePageIdx <= 0}
+              onClick={() => jumpToPage(activePageIdx - 1)}
+              className="btn-bouncy p-1 rounded-full bg-white text-slate-700 disabled:opacity-30 shrink-0"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </button>
+
+            <div className="flex-1 flex items-center gap-1 overflow-x-auto px-0.5">
+              {Array.from({ length: totalDisplayPages }).map((_, idx) => {
+                const isRough = hasRoughWorkPage && idx === totalDisplayPages - 1;
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => jumpToPage(idx)}
+                    className={`btn-bouncy shrink-0 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold transition-colors ${
+                      activePageIdx === idx
+                        ? 'bg-slate-900 text-white shadow-sm'
+                        : 'bg-white/85 text-slate-600 border border-slate-200'
+                    }`}
+                  >
+                    {isRough ? `P${idx + 1} Rough` : `P${idx + 1}`}
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              disabled={activePageIdx >= totalDisplayPages - 1}
+              onClick={() => jumpToPage(activePageIdx + 1)}
+              className="btn-bouncy p-1 rounded-full bg-white text-slate-700 disabled:opacity-30 shrink-0"
+            >
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+      </div>
 
       {/* Stacked Physical A4 Page Cards (1:1 with PDF) */}
       <div
@@ -3060,6 +3255,38 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* ===== FULL-WIDTH MS WORD-STYLE FIGURE DOCK ===== */}
+      {activeFigure && (
+        <FigureDock
+          kind={activeFigure.kind}
+          widthPct={activeFigure.widthPct}
+          align={activeFigure.align}
+          offsetX={activeFigure.offsetX}
+          onChangeWidth={(w) =>
+            updateFigureProps(activeFigure.sec.id, activeFigure.q, activeFigure.kind, { widthPct: w })
+          }
+          onChangeAlign={(a) =>
+            updateFigureProps(activeFigure.sec.id, activeFigure.q, activeFigure.kind, { align: a })
+          }
+          onChangeOffsetX={(x) =>
+            updateFigureProps(activeFigure.sec.id, activeFigure.q, activeFigure.kind, { offsetX: x })
+          }
+          onEdit={() => {
+            const sId = activeFigure.sec.id;
+            const qObj = activeFigure.q;
+            const k = activeFigure.kind;
+            setSelectedFigure(null);
+            if (k === 'diagram') {
+              onQuickDiagram(sId, qObj);
+            } else {
+              onEditQuestion(sId, qObj);
+            }
+          }}
+          onRemove={() => removeFigure(activeFigure.sec.id, activeFigure.q.id, activeFigure.kind)}
+          onClose={() => setSelectedFigure(null)}
+        />
       )}
 
       <PreflightModal
