@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDown,
@@ -6,11 +6,15 @@ import {
   Bookmark,
   Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  FilePlus,
   CircleDot,
   Columns2,
   Download,
   Edit3,
   FilePlus2,
+  Files,
   FileSpreadsheet,
   Image as ImageIcon,
   KeyRound,
@@ -19,15 +23,14 @@ import {
   Maximize2,
   PenLine,
   Plus,
-  Files,
   Presentation,
   Printer,
-  Sparkles,
   Redo2,
   Scissors,
   ShieldCheck,
   Shuffle,
   SlidersHorizontal,
+  Sparkles,
   SplitSquareVertical,
   Tag,
   Trash2,
@@ -37,10 +40,10 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { exportSheetToPDF } from '../lib/pdfExport';
-import { exportProjectorQuizHTML } from '../lib/quizExport';
+import { exportPagesToPDF } from '../lib/pdfExport';
 import { runPreflightCheck } from '../lib/preflight';
 import { ASSERTION_OPTIONS_EN, ASSERTION_OPTIONS_HI, READING_TIME_NOTES } from '../lib/presets';
+import { exportProjectorQuizHTML } from '../lib/quizExport';
 import { generateShuffledSet } from '../lib/shuffler';
 import { calculatePaperMarks, calculateSectionMarks, triggerPrintPDF } from '../lib/storage';
 import {
@@ -74,8 +77,47 @@ interface PreviewStudioProps {
   onToast: (msg: string) => void;
 }
 
+type FlowBlock =
+  | {
+      key: string;
+      kind: 'sec-header';
+      sec: QuestionSection;
+      secIdx: number;
+      pageBreakBefore: boolean;
+    }
+  | {
+      key: string;
+      kind: 'question';
+      sec: QuestionSection;
+      q: QuestionItem;
+      globalQNum: number;
+    }
+  | {
+      key: string;
+      kind: 'ans-sec-header';
+      sec: QuestionSection;
+    }
+  | {
+      key: string;
+      kind: 'ans-item';
+      q: QuestionItem;
+      globalQNum: number;
+    }
+  | {
+      key: string;
+      kind: 'omr-strip';
+    }
+  | {
+      key: string;
+      kind: 'blueprint-summary';
+    };
+
+const ROMAN_NUMS = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x', 'xi', 'xii'];
+const toRoman = (idx: number) => ROMAN_NUMS[idx] || String(idx + 1);
+
 const A4_WIDTH_PX = 794;
 const A4_HEIGHT_PX = 1123;
+const MM_TO_PX = 3.7795275591;
 
 export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   paper,
@@ -107,12 +149,17 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
 
   const [shuffleMcqOpts, setShuffleMcqOpts] = useState(true);
   const [isExporting, setIsExporting] = useState(false);
+  const [exportProgress, setExportProgress] = useState<string | null>(null);
   const [isAutoFitting, setIsAutoFitting] = useState(false);
   const [fitScale, setFitScale] = useState(0.45);
   const [zoomMul, setZoomMul] = useState(1);
+
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const sheetRef = useRef<HTMLDivElement | null>(null);
-  const [sheetHeight, setSheetHeight] = useState(A4_HEIGHT_PX);
+  const measureRef = useRef<HTMLDivElement | null>(null);
+  const pageRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const pageCardRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const [activePageIdx, setActivePageIdx] = useState(0);
+  const [pages, setPages] = useState<number[][]>([[]]);
 
   const actualMarks = calculatePaperMarks(paper);
   const marksDiff = actualMarks - paper.meta.maxMarks;
@@ -123,16 +170,187 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   const lineStyle: WorksheetLineStyle = layout.worksheetLineStyle || 'single';
   const showOmrStrip = Boolean(layout.showOmrStrip);
   const showBlueprintSummary = Boolean(layout.showBlueprintSummary);
+  const showRunningHeader = layout.showRunningHeader !== false;
   const showWatermark = Boolean(layout.showWatermark);
   const showFooter = layout.showFooter !== false;
+  const appendRoughWorkPage = Boolean(layout.appendRoughWorkPage);
+  const hasRoughWorkPage = !layout.twoUp && !layout.showAnswerKey && appendRoughWorkPage && pages.length % 2 === 1;
+  const totalDisplayPages = pages.length + (hasRoughWorkPage ? 1 : 0);
   const shortLines = layout.worksheetShortLines ?? 3;
   const longLines = layout.worksheetLongLines ?? 6;
   const effectiveScale = Math.min(1.4, fitScale * zoomMul);
-  const hasManualBreak = paper.sections.some((s) => s.pageBreakBefore);
-  const overflowsPage1 = !layout.twoUp && (sheetHeight > A4_HEIGHT_PX + 10 || hasManualBreak);
   const preflightIssues = runPreflightCheck(paper);
 
-  // Hide main bottom navigation whenever any sheet OR question/section action dock is open
+  const omrQuestionNumbers = useMemo(() => {
+    const nums: number[] = [];
+    if (!showOmrStrip) return nums;
+    let qCounter = 0;
+    paper.sections.forEach((sec) => {
+      sec.questions.forEach((q) => {
+        qCounter += 1;
+        if (q.type === 'mcq' || q.type === 'assertion') {
+          nums.push(qCounter);
+        }
+      });
+    });
+    return nums;
+  }, [paper.sections, showOmrStrip]);
+
+  // Flatten paper into discrete paginatable blocks
+  const flowBlocks = useMemo<FlowBlock[]>(() => {
+    const list: FlowBlock[] = [];
+    let qNum = 0;
+
+    if (layout.showAnswerKey) {
+      paper.sections.forEach((sec) => {
+        list.push({
+          key: `ans-sec-${sec.id}`,
+          kind: 'ans-sec-header',
+          sec,
+        });
+        sec.questions.forEach((q) => {
+          qNum += 1;
+          list.push({
+            key: `ans-q-${q.id}`,
+            kind: 'ans-item',
+            q,
+            globalQNum: qNum,
+          });
+        });
+      });
+    } else {
+      paper.sections.forEach((sec, secIdx) => {
+        list.push({
+          key: `sec-${sec.id}`,
+          kind: 'sec-header',
+          sec,
+          secIdx,
+          pageBreakBefore: Boolean(sec.pageBreakBefore && secIdx > 0),
+        });
+        sec.questions.forEach((q) => {
+          qNum += 1;
+          list.push({
+            key: `q-${q.id}`,
+            kind: 'question',
+            sec,
+            q,
+            globalQNum: qNum,
+          });
+        });
+      });
+
+      if (showOmrStrip && omrQuestionNumbers.length > 0) {
+        list.push({ key: 'block-omr-strip', kind: 'omr-strip' });
+      }
+    }
+
+    if (showBlueprintSummary) {
+      list.push({ key: 'block-blueprint-summary', kind: 'blueprint-summary' });
+    }
+
+    return list;
+  }, [paper.sections, layout.showAnswerKey, showOmrStrip, omrQuestionNumbers.length, showBlueprintSummary]);
+
+  // Compute exact page-by-page packing by measuring each block at true 794px A4 width
+  const recomputePages = useCallback(() => {
+    if (layout.twoUp) {
+      setPages([flowBlocks.map((_, i) => i)]);
+      return;
+    }
+    const root = measureRef.current;
+    if (!root) return;
+
+    const p1HeaderH =
+      root.querySelector<HTMLElement>('[data-m="p1-header"]')?.getBoundingClientRect().height || 0;
+    const runHeaderH = showRunningHeader
+      ? root.querySelector<HTMLElement>('[data-m="run-header"]')?.getBoundingClientRect().height || 0
+      : 0;
+    const footerH = showFooter
+      ? root.querySelector<HTMLElement>('[data-m="footer"]')?.getBoundingClientRect().height || 0
+      : 0;
+
+    const outerPadPx = layout.marginMm * 2 * MM_TO_PX;
+    const borderPadPx = layout.showBorder ? 8 * MM_TO_PX + 6 : 0;
+    const colMultiplier = layout.columns === 2 ? 1.92 : 1;
+
+    const p1Budget = Math.max(
+      240,
+      (A4_HEIGHT_PX - outerPadPx - borderPadPx - p1HeaderH - footerH - 18) * colMultiplier
+    );
+    const nextBudget = Math.max(
+      240,
+      (A4_HEIGHT_PX - outerPadPx - borderPadPx - runHeaderH - footerH - 18) * colMultiplier
+    );
+
+    const heights: number[] = flowBlocks.map((_, i) => {
+      const el = root.querySelector<HTMLElement>(`[data-mb="${i}"]`);
+      return el ? el.getBoundingClientRect().height : 0;
+    });
+
+    const nextPages: number[][] = [];
+    let currentPage: number[] = [];
+    let usedH = 0;
+
+    const getBudget = () => (nextPages.length === 0 ? p1Budget : nextBudget);
+
+    for (let i = 0; i < flowBlocks.length; i++) {
+      const blk = flowBlocks[i];
+      const h = heights[i];
+      const budget = getBudget();
+
+      // Honor manual section page breaks
+      if (blk.kind === 'sec-header' && blk.pageBreakBefore && currentPage.length > 0) {
+        nextPages.push(currentPage);
+        currentPage = [];
+        usedH = 0;
+      }
+
+      // Orphan-Header protection: keep section heading glued to its first question
+      const isHeader = blk.kind === 'sec-header' || blk.kind === 'ans-sec-header';
+      const nextH = isHeader && i + 1 < flowBlocks.length ? heights[i + 1] : 0;
+      const neededH = isHeader ? h + nextH : h;
+
+      if (currentPage.length > 0 && usedH + neededH > getBudget()) {
+        nextPages.push(currentPage);
+        currentPage = [];
+        usedH = 0;
+      }
+
+      currentPage.push(i);
+      usedH += h;
+    }
+
+    if (currentPage.length > 0 || nextPages.length === 0) {
+      nextPages.push(currentPage);
+    }
+
+    setPages((prev) => {
+      const prevSig = prev.map((pg) => pg.join(',')).join('|');
+      const nextSig = nextPages.map((pg) => pg.join(',')).join('|');
+      return prevSig === nextSig ? prev : nextPages;
+    });
+  }, [
+    flowBlocks,
+    layout.twoUp,
+    layout.marginMm,
+    layout.showBorder,
+    layout.columns,
+    showRunningHeader,
+    showFooter,
+  ]);
+
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => recomputePages());
+    const timer = setTimeout(() => recomputePages(), 160);
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => recomputePages());
+    }
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(timer);
+    };
+  }, [recomputePages, paper]);
+
   useEffect(() => {
     onSheetToggle?.(
       showLayoutSheet ||
@@ -164,17 +382,6 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
     window.addEventListener('resize', updateScale);
     return () => window.removeEventListener('resize', updateScale);
   }, []);
-
-  useEffect(() => {
-    if (!sheetRef.current) return;
-    const obs = new ResizeObserver(() => {
-      if (sheetRef.current) {
-        setSheetHeight(sheetRef.current.scrollHeight || A4_HEIGHT_PX);
-      }
-    });
-    obs.observe(sheetRef.current);
-    return () => obs.disconnect();
-  }, [paper]);
 
   const clearSelection = () => {
     setSelectedQ(null);
@@ -259,7 +466,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
     });
     onToast(
       next
-        ? `"${sec.title}" will start on a new PDF page`
+        ? `"${sec.title}" now starts on a new page`
         : `Removed page break before "${sec.title}"`
     );
   };
@@ -367,8 +574,9 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
     onToast('Section removed (tap Undo to restore)');
   };
 
-  const handleAutoFit = async () => {
-    if (!sheetRef.current || isAutoFitting || layout.twoUp) return;
+  // Smart Target-Page Auto-Fit Solver (1P / 2P Duplex / 4P Booklet)
+  const handleAutoFit = async (targetPages: 1 | 2 | 4 = 1) => {
+    if (!measureRef.current || isAutoFitting || layout.twoUp) return;
     setIsAutoFitting(true);
     clearSelection();
 
@@ -387,7 +595,43 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
       { fontSize: 13.5, lineHeight: 1.56, marginMm: 10, compactHeader: false, mcqColumns: 2 },
     ];
 
-    const waitPaint = () => new Promise((r) => setTimeout(r, 45));
+    const estimatePages = (tier: Partial<LayoutSettings>): number => {
+      const root = measureRef.current;
+      if (!root) return 99;
+      const p1H = root.querySelector<HTMLElement>('[data-m="p1-header"]')?.getBoundingClientRect().height || 0;
+      const runH = showRunningHeader
+        ? root.querySelector<HTMLElement>('[data-m="run-header"]')?.getBoundingClientRect().height || 0
+        : 0;
+      const footH = showFooter
+        ? root.querySelector<HTMLElement>('[data-m="footer"]')?.getBoundingClientRect().height || 0
+        : 0;
+      const mMm = tier.marginMm ?? layout.marginMm;
+      const outerPad = mMm * 2 * MM_TO_PX;
+      const borderPad = layout.showBorder ? 8 * MM_TO_PX + 6 : 0;
+      const colMul = layout.columns === 2 ? 1.92 : 1;
+      const b1 = Math.max(240, (A4_HEIGHT_PX - outerPad - borderPad - p1H - footH - 18) * colMul);
+      const bN = Math.max(240, (A4_HEIGHT_PX - outerPad - borderPad - runH - footH - 18) * colMul);
+
+      let pageCount = 1;
+      let used = 0;
+      for (let i = 0; i < flowBlocks.length; i++) {
+        const blk = flowBlocks[i];
+        const h = root.querySelector<HTMLElement>(`[data-mb="${i}"]`)?.getBoundingClientRect().height || 0;
+        const budget = pageCount === 1 ? b1 : bN;
+        if (blk.kind === 'sec-header' && blk.pageBreakBefore && used > 0) {
+          pageCount += 1;
+          used = 0;
+        }
+        if (used > 0 && used + h > budget) {
+          pageCount += 1;
+          used = 0;
+        }
+        used += h;
+      }
+      return pageCount;
+    };
+
+    const waitPaint = () => new Promise((r) => setTimeout(r, 65));
     let low = 0;
     let high = tiers.length - 1;
     let best = 0;
@@ -397,8 +641,8 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         const mid = Math.floor((low + high) / 2);
         onChangePaper({ ...paper, layout: { ...paper.layout, ...tiers[mid] } });
         await waitPaint();
-        const h = sheetRef.current?.scrollHeight || A4_HEIGHT_PX;
-        if (h <= A4_HEIGHT_PX + 4) {
+        const cnt = estimatePages(tiers[mid]);
+        if (cnt <= targetPages) {
           best = mid;
           low = mid + 1;
         } else {
@@ -406,14 +650,54 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         }
       }
       onChangePaper({ ...paper, layout: { ...paper.layout, ...tiers[best] } });
-      onToast(`Auto-Fit applied: ${tiers[best].fontSize}pt (maximized for 1 A4 page)`);
+      onToast(`Fitted to ${targetPages}P target (${tiers[best].fontSize}pt)`);
     } finally {
       setIsAutoFitting(false);
     }
   };
 
+  const jumpToPage = (idx: number) => {
+    const clamped = Math.max(0, Math.min(totalDisplayPages - 1, idx));
+    setActivePageIdx(clamped);
+    pageCardRefs.current[clamped]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const getFileBaseName = () => {
+    const setPart = meta.setCode ? `_Set_${meta.setCode}` : '';
+    const suffix = layout.showAnswerKey
+      ? '_AnswerKey'
+      : isWorksheet
+      ? '_Worksheet'
+      : '';
+    return `${meta.className}_${meta.subject}_${meta.examName}${setPart}${suffix}`;
+  };
+
+  const collectActivePageNodes = (): HTMLElement[] =>
+    pageRefs.current.slice(0, totalDisplayPages).filter((el): el is HTMLDivElement => Boolean(el));
+
+  const handleExportPDF = async () => {
+    const nodes = collectActivePageNodes();
+    if (nodes.length === 0 || isExporting) return;
+    clearSelection();
+    setIsExporting(true);
+    setExportProgress(`1/${nodes.length}`);
+    onToast(`Exporting ${nodes.length} A4 page(s)...`);
+
+    try {
+      const res = await exportPagesToPDF(nodes, getFileBaseName(), (cur, tot) => {
+        setExportProgress(`${cur}/${tot}`);
+      });
+      onToast(`PDF saved (${nodes.length}p): ${res.savedPath}`);
+    } catch (err: any) {
+      onToast(`PDF export failed: ${err?.message || 'Try again'}`);
+    } finally {
+      setIsExporting(false);
+      setExportProgress(null);
+    }
+  };
+
   const handleDualExportPDF = async () => {
-    if (!sheetRef.current || isExporting) return;
+    if (isExporting) return;
     clearSelection();
     setShowLayoutSheet(false);
     setIsExporting(true);
@@ -424,13 +708,15 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
     try {
       onToast('1/2 Saving Question Paper PDF...');
       onChangePaper({ ...paper, layout: { ...paper.layout, showAnswerKey: false } });
-      await new Promise((r) => setTimeout(r, 120));
-      await exportSheetToPDF(sheetRef.current, baseName);
+      await new Promise((r) => setTimeout(r, 220));
+      const paperNodes = collectActivePageNodes();
+      await exportPagesToPDF(paperNodes, baseName);
 
       onToast('2/2 Saving Teacher Answer Key PDF...');
       onChangePaper({ ...paper, layout: { ...paper.layout, showAnswerKey: true } });
-      await new Promise((r) => setTimeout(r, 120));
-      await exportSheetToPDF(sheetRef.current, `${baseName}_AnswerKey`);
+      await new Promise((r) => setTimeout(r, 220));
+      const keyNodes = collectActivePageNodes();
+      await exportPagesToPDF(keyNodes, `${baseName}_AnswerKey`);
 
       onChangePaper({ ...paper, layout: { ...paper.layout, showAnswerKey: prevKeyState } });
       onToast('Saved BOTH Paper & Answer Key PDFs to Downloads!');
@@ -449,32 +735,6 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
       onToast(`Quiz HTML (${res.count} Qs) saved: ${res.savedPath}`);
     } catch (err: any) {
       onToast(err?.message || 'Could not export quiz HTML.');
-    }
-  };
-
-  const getFileBaseName = () => {
-    const setPart = meta.setCode ? `_Set_${meta.setCode}` : '';
-    const suffix = layout.showAnswerKey
-      ? '_AnswerKey'
-      : isWorksheet
-      ? '_Worksheet'
-      : '';
-    return `${meta.className}_${meta.subject}_${meta.examName}${setPart}${suffix}`;
-  };
-
-  const handleExportPDF = async () => {
-    if (!sheetRef.current || isExporting) return;
-    clearSelection();
-    setIsExporting(true);
-    onToast('Generating A4 PDF file...');
-
-    try {
-      const res = await exportSheetToPDF(sheetRef.current, getFileBaseName());
-      onToast(`PDF saved: ${res.savedPath}`);
-    } catch (err: any) {
-      onToast(`PDF export failed: ${err?.message || 'Try again'}`);
-    } finally {
-      setIsExporting(false);
     }
   };
 
@@ -500,7 +760,6 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
       ? "'Noto Sans Devanagari', Georgia, 'Times New Roman', serif"
       : "'Noto Sans Devanagari', 'Inter', Arial, sans-serif";
 
-  // Resolve selected Question (with its global Q#)
   const activeSelection = selectedQ
     ? (() => {
         let gNum = 0;
@@ -516,26 +775,12 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
       })()
     : null;
 
-  // Resolve selected Section
   const activeSection = selectedSecId
     ? (() => {
         const idx = paper.sections.findIndex((s) => s.id === selectedSecId);
         return idx >= 0 ? { sec: paper.sections[idx], idx } : null;
       })()
     : null;
-
-  const omrQuestionNumbers: number[] = [];
-  if (showOmrStrip) {
-    let qCounter = 0;
-    paper.sections.forEach((sec) => {
-      sec.questions.forEach((q) => {
-        qCounter += 1;
-        if (q.type === 'mcq' || q.type === 'assertion') {
-          omrQuestionNumbers.push(qCounter);
-        }
-      });
-    });
-  }
 
   const renderSetBadge = () =>
     meta.setCode ? (
@@ -649,7 +894,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
     );
   };
 
-  const renderHeader = (isDuplicate: boolean) => {
+  const renderPage1Header = (isStatic: boolean) => {
     if (headerStyle === 'cbse') {
       return (
         <div className="border-b-[1.4pt] border-black pb-2 mb-2.5">
@@ -670,7 +915,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
             )}
             <div className="flex-1">
               <div
-                contentEditable={!isDuplicate}
+                contentEditable={!isStatic}
                 suppressContentEditableWarning
                 onBlur={(e) => updateMetaField('schoolName', e.currentTarget.textContent || '')}
                 className="exam-editable font-extrabold uppercase"
@@ -706,17 +951,8 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               {isHi ? READING_TIME_NOTES.hi : READING_TIME_NOTES.en}
             </div>
           )}
-
-        {!layout.compactHeader && meta.instructions.length > 0 && !layout.showAnswerKey && (
-            <div className="mt-1.5 italic" style={{ fontSize: `${Math.max(8, layout.fontSize - 1.5)}pt` }}>
-              {meta.readingTimeNote && !layout.showAnswerKey && (
-            <div
-              className="mt-1.5 font-bold text-center"
-              style={{ fontSize: `${Math.max(8, layout.fontSize - 1)}pt` }}
-            >
-              {isHi ? READING_TIME_NOTES.hi : READING_TIME_NOTES.en}
-            </div>
-          )}
+          {!layout.compactHeader && meta.instructions.length > 0 && !layout.showAnswerKey && (
+            <div className="mt-1 italic" style={{ fontSize: `${Math.max(8, layout.fontSize - 1.5)}pt` }}>
               <span className="font-bold not-italic">General Instructions: </span>
               {meta.instructions.join(' • ')}
             </div>
@@ -761,7 +997,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
           )}
           <div className="flex-1">
             <div
-              contentEditable={!isDuplicate}
+              contentEditable={!isStatic}
               suppressContentEditableWarning
               onBlur={(e) => updateMetaField('schoolName', e.currentTarget.textContent || '')}
               className="exam-editable font-extrabold uppercase"
@@ -772,7 +1008,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
 
             {meta.address && (
               <div
-                contentEditable={!isDuplicate}
+                contentEditable={!isStatic}
                 suppressContentEditableWarning
                 onBlur={(e) => updateMetaField('address', e.currentTarget.textContent || '')}
                 className="exam-editable"
@@ -784,7 +1020,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
 
             <div className="flex items-center justify-center gap-2 mt-0.5 font-bold flex-wrap">
               <span
-                contentEditable={!isDuplicate}
+                contentEditable={!isStatic}
                 suppressContentEditableWarning
                 onBlur={(e) => updateMetaField('examName', e.currentTarget.textContent || '')}
                 className="exam-editable uppercase"
@@ -816,6 +1052,15 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
 
         {renderStudentStrip()}
 
+        {meta.readingTimeNote && !layout.showAnswerKey && (
+          <div
+            className="mt-1.5 font-bold text-center"
+            style={{ fontSize: `${Math.max(8, layout.fontSize - 1)}pt` }}
+          >
+            {isHi ? READING_TIME_NOTES.hi : READING_TIME_NOTES.en}
+          </div>
+        )}
+
         {!layout.compactHeader && meta.instructions.length > 0 && !layout.showAnswerKey && (
           <div
             className="mt-1.5 pt-1 border-t border-dashed border-black italic"
@@ -829,752 +1074,920 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
     );
   };
 
-  const renderPaperCopy = (isDuplicate: boolean) => {
-    let globalQNum = 0;
+  // Compact Monochrome Running Header for Pages 2+
+  const renderRunningHeader = () => (
+    <div
+      className="flex items-center justify-between gap-2 border-b-[1.1pt] border-black pb-1 mb-2 font-bold"
+      style={{ fontSize: `${Math.max(8, layout.fontSize - 1.5)}pt` }}
+    >
+      <span className="uppercase truncate">{meta.schoolName}</span>
+      <span className="truncate">
+        {meta.className} • {meta.subject} ({meta.examName})
+        {layout.showAnswerKey ? ' — ANSWER KEY' : ''}
+      </span>
+      {meta.setCode && <span className="shrink-0">SET - {meta.setCode}</span>}
+    </div>
+  );
+
+  // Smart Per-Page Footer (Page X of Y, P.T.O. on non-last pages, All The Best on final page only)
+  const renderPageFooter = (pageIdx: number, totalPages: number) => {
+    const isLast = pageIdx === totalPages - 1;
+    const pageLabel = isHi
+      ? `पृष्ठ ${pageIdx + 1} / ${totalPages}`
+      : `Page ${pageIdx + 1} of ${totalPages}`;
+    const leftText = meta.setCode
+      ? `${meta.className} • ${meta.subject} (Set ${meta.setCode})`
+      : `${meta.className} • ${meta.subject}`;
 
     return (
       <div
-        style={{
-          fontFamily: fontStack,
-          fontSize: `${layout.fontSize}pt`,
-          lineHeight: layout.lineHeight,
-        }}
-        className={`relative w-full overflow-hidden ${
-          layout.showBorder ? 'border-[1.4pt] border-black p-[4mm]' : ''
-        }`}
+        className="mt-auto pt-1.5 border-t border-black grid grid-cols-3 items-center font-bold shrink-0"
+        style={{ fontSize: `${Math.max(8, layout.fontSize - 1.6)}pt` }}
       >
-        {showWatermark && (
-          <div className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-hidden z-0">
-            <div
-              className="font-extrabold uppercase tracking-widest text-center whitespace-nowrap"
-              style={{
-                fontSize: '36pt',
-                opacity: 0.06,
-                transform: 'rotate(-32deg)',
-                color: '#000000',
-              }}
-            >
-              {meta.schoolName}
-            </div>
-          </div>
-        )}
-
-        <div className="relative z-10">
-          {renderHeader(isDuplicate)}
-
-          {layout.showAnswerKey ? (
-            <div className={layout.columns === 2 ? 'exam-two-col' : 'space-y-2'}>
-              {paper.sections.map((sec) => (
-                <div key={sec.id} className="mb-2.5">
-                  <div className="font-bold uppercase border-b border-black pb-0.5 mb-1">
-                    {sec.title}
-                  </div>
-                  <div className="space-y-1">
-                    {sec.questions.map((q) => {
-                      globalQNum += 1;
-                      return (
-                        <div key={q.id} className="q-block flex items-start gap-2">
-                          <span className="font-bold shrink-0">Q{globalQNum}.</span>
-                          <div className="flex-1">
-                            <div>
-                              {q.answer ? (
-                                <MathText text={q.answer} />
-                              ) : (
-                                <span className="italic">(No answer saved)</span>
-                              )}
-                            </div>
-                            {q.orText && (
-                              <div className="mt-0.5 pl-2 border-l border-black">
-                                <span className="font-bold mr-1">
-                                  {isHi ? 'अथवा:' : 'OR:'}
-                                </span>
-                                {q.orAnswer ? (
-                                  <MathText text={q.orAnswer} />
-                                ) : (
-                                  <span className="italic">(No OR answer saved)</span>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                          {layout.showMarksBadge && (
-                            <span className="font-bold shrink-0">[{q.marks}]</span>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className={layout.columns === 2 ? 'exam-two-col' : 'space-y-3'}>
-              {paper.sections.map((sec, secIdx) => {
-                const hasAttemptAny =
-                  Boolean(sec.attemptAny) &&
-                  sec.attemptAny! > 0 &&
-                  sec.attemptAny! < sec.questions.length;
-                const secMarks = calculateSectionMarks(sec);
-                const hasWordBank = Boolean(sec.wordBank && sec.wordBank.length > 0);
-                const isSecSelected = !isDuplicate && selectedSecId === sec.id;
-
-                return (
-                  <div
-                    key={sec.id}
-                    data-page-break={sec.pageBreakBefore && secIdx > 0 ? 'true' : undefined}
-                    className={`mb-2.5 ${sec.pageBreakBefore && secIdx > 0 ? 'break-before-page' : ''}`}
-                  >
-                    {!isDuplicate && sec.pageBreakBefore && secIdx > 0 && (
-                      <div className="no-print flex items-center gap-2 my-2">
-                        <div className="flex-1 border-t-2 border-dashed border-sky-500" />
-                        <span className="px-2 py-0.5 rounded-full bg-sky-500 text-white text-[8pt] font-bold">
-                          Starts on Next Page in PDF
-                        </span>
-                        <div className="flex-1 border-t-2 border-dashed border-sky-500" />
-                      </div>
-                    )}
-
-                    {/* Clean Section Header — Tap to open full-width Section Action Dock */}
-                    <div
-                      onClick={(e) => {
-                        if (isDuplicate) return;
-                        e.stopPropagation();
-                        setSelectedQ(null);
-                        setInlineEditQId(null);
-                        setSelectedSecId(isSecSelected ? null : sec.id);
-                      }}
-                      className={`border-b border-black pb-0.5 mb-1.5 rounded-t transition-colors ${
-                        !isDuplicate ? 'cursor-pointer' : ''
-                      } ${isSecSelected ? 'bg-sky-50 ring-2 ring-sky-500 px-1.5 py-0.5' : ''}`}
-                    >
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span
-                          contentEditable={!isDuplicate}
-                          suppressContentEditableWarning
-                          onClick={(e) => e.stopPropagation()}
-                          onBlur={(e) =>
-                            updateSectionTitle(sec.id, e.currentTarget.textContent || '')
-                          }
-                          className="exam-editable font-bold uppercase"
-                        >
-                          {sec.title}
-                        </span>
-                        {hasAttemptAny && (
-                          <span
-                            className="font-bold italic"
-                            style={{ fontSize: `${Math.max(8, layout.fontSize - 1)}pt` }}
-                          >
-                            (
-                            {isHi
-                              ? `किन्हीं ${sec.attemptAny} प्रश्नों के उत्तर दीजिए`
-                              : `Attempt any ${sec.attemptAny}`}
-                            {layout.showMarksBadge ? ` — ${secMarks} Marks` : ''})
-                          </span>
-                        )}
-                      </div>
-                      {sec.instruction && (
-                        <div
-                          contentEditable={!isDuplicate}
-                          suppressContentEditableWarning
-                          onClick={(e) => e.stopPropagation()}
-                          onBlur={(e) =>
-                            updateSectionInstruction(sec.id, e.currentTarget.textContent || '')
-                          }
-                          className="exam-editable italic"
-                          style={{ fontSize: `${Math.max(8, layout.fontSize - 1)}pt` }}
-                        >
-                          {sec.instruction}
-                        </div>
-                      )}
-                    </div>
-
-                    {hasWordBank && (
-                      <div
-                        onClick={(e) => {
-                          if (isDuplicate) return;
-                          e.stopPropagation();
-                          openWordBankSheet(sec);
-                        }}
-                        className={`border border-black px-2.5 py-1.5 mb-2 text-center ${
-                          !isDuplicate ? 'cursor-pointer hover:bg-slate-50' : ''
-                        }`}
-                        style={{ fontSize: `${Math.max(8.5, layout.fontSize - 0.5)}pt` }}
-                      >
-                        <span className="font-bold uppercase mr-2">
-                          {isHi ? 'संकेत बॉक्स:' : 'Help Box:'}
-                        </span>
-                        <span className="font-semibold">
-                          {sec.wordBank!.join('   |   ')}
-                        </span>
-                      </div>
-                    )}
-
-                    <div className="space-y-2">
-                      {sec.questions.map((q) => {
-                        globalQNum += 1;
-                        const isSelected =
-                          !isDuplicate &&
-                          selectedQ?.secId === sec.id &&
-                          selectedQ?.qId === q.id;
-                        const isInlineEditing = !isDuplicate && inlineEditQId === q.id;
-                        const alignClass =
-                          q.diagramAlign === 'left'
-                            ? 'justify-start'
-                            : q.diagramAlign === 'right'
-                            ? 'justify-end'
-                            : 'justify-center';
-                        const hasSubParts = Boolean(q.subParts && q.subParts.length > 0);
-                        const needsWorksheetLines =
-                          isWorksheet &&
-                          (q.type === 'short' || q.type === 'long' || q.type === 'passage');
-                        const arOptions =
-                          q.options && q.options.length > 0
-                            ? q.options
-                            : isHi
-                            ? ASSERTION_OPTIONS_HI
-                            : ASSERTION_OPTIONS_EN;
-
-                        return (
-                          <div
-                            key={q.id}
-                            onClick={(e) => {
-                              if (isDuplicate) return;
-                              e.stopPropagation();
-                              if (isInlineEditing) return;
-                              setSelectedSecId(null);
-                              setSelectedQ(isSelected ? null : { secId: sec.id, qId: q.id });
-                            }}
-                            onDoubleClick={(e) => {
-                              if (isDuplicate) return;
-                              e.stopPropagation();
-                              setSelectedSecId(null);
-                              setSelectedQ({ secId: sec.id, qId: q.id });
-                              setInlineEditQId(q.id);
-                            }}
-                            className={`q-block rounded transition-all ${
-                              !isDuplicate ? 'cursor-pointer' : ''
-                            } ${
-                              isInlineEditing
-                                ? 'ring-2 ring-emerald-500 bg-emerald-50/40 px-1.5 py-1'
-                                : isSelected
-                                ? 'ring-2 ring-sky-500 bg-sky-50/70 px-1.5 py-1'
-                                : ''
-                            }`}
-                          >
-                            <div className="flex items-start gap-1.5">
-                              <span className="font-bold shrink-0">Q{globalQNum}.</span>
-                              <div className="flex-1 min-w-0">
-                                {isInlineEditing ? (
-                                  <div
-                                    onClick={(e) => e.stopPropagation()}
-                                    className="space-y-1.5"
-                                  >
-                                    <textarea
-                                      autoFocus
-                                      rows={Math.max(2, Math.ceil((q.text || '').length / 65))}
-                                      value={q.text}
-                                      onChange={(e) =>
-                                        updateQuestionInline(sec.id, q.id, {
-                                          text: e.target.value,
-                                        })
-                                      }
-                                      className="w-full bg-white border border-emerald-500 rounded px-1.5 py-1 text-black focus:outline-none"
-                                      style={{ fontSize: `${layout.fontSize}pt` }}
-                                    />
-
-                                    {q.type === 'assertion' && (
-                                      <div className="space-y-1 pl-1">
-                                        <input
-                                          type="text"
-                                          value={q.assertionText || ''}
-                                          onChange={(e) =>
-                                            updateQuestionInline(sec.id, q.id, {
-                                              assertionText: e.target.value,
-                                            })
-                                          }
-                                          placeholder="Assertion (A)"
-                                          className="w-full bg-white border border-sky-400 rounded px-1.5 py-0.5"
-                                        />
-                                        <input
-                                          type="text"
-                                          value={q.reasonText || ''}
-                                          onChange={(e) =>
-                                            updateQuestionInline(sec.id, q.id, {
-                                              reasonText: e.target.value,
-                                            })
-                                          }
-                                          placeholder="Reason (R)"
-                                          className="w-full bg-white border border-sky-400 rounded px-1.5 py-0.5"
-                                        />
-                                      </div>
-                                    )}
-
-                                    {q.type === 'mcq' && q.options && (
-                                      <div className={`grid ${mcqGridClass} gap-1.5 pl-1`}>
-                                        {q.options.map((opt, oIdx) => (
-                                          <div key={oIdx} className="flex items-center gap-1">
-                                            <span className="font-semibold shrink-0">
-                                              ({String.fromCharCode(97 + oIdx)})
-                                            </span>
-                                            <input
-                                              type="text"
-                                              value={opt}
-                                              onChange={(e) => {
-                                                const nextOpts = [...(q.options || [])];
-                                                nextOpts[oIdx] = e.target.value;
-                                                updateQuestionInline(sec.id, q.id, {
-                                                  options: nextOpts,
-                                                });
-                                              }}
-                                              className="w-full bg-white border border-sky-400 rounded px-1 py-0.5"
-                                            />
-                                          </div>
-                                        ))}
-                                      </div>
-                                    )}
-
-                                    {hasSubParts && (
-                                      <div className="space-y-1 pl-3">
-                                        {q.subParts!.map((sp, sIdx) => (
-                                          <div key={sIdx} className="flex items-center gap-1">
-                                            <span className="font-semibold shrink-0">
-                                              ({String.fromCharCode(105 + sIdx)})
-                                            </span>
-                                            <input
-                                              type="text"
-                                              value={sp}
-                                              onChange={(e) => {
-                                                const nextSubs = [...(q.subParts || [])];
-                                                nextSubs[sIdx] = e.target.value;
-                                                updateQuestionInline(sec.id, q.id, {
-                                                  subParts: nextSubs,
-                                                });
-                                              }}
-                                              className="w-full bg-white border border-sky-400 rounded px-1 py-0.5"
-                                            />
-                                          </div>
-                                        ))}
-                                      </div>
-                                    )}
-
-                                    {q.orText !== undefined && (
-                                      <div className="space-y-0.5">
-                                        <div className="text-center font-bold">
-                                          — {isHi ? 'अथवा' : 'OR'} —
-                                        </div>
-                                        <input
-                                          type="text"
-                                          value={q.orText}
-                                          onChange={(e) =>
-                                            updateQuestionInline(sec.id, q.id, {
-                                              orText: e.target.value,
-                                            })
-                                          }
-                                          className="w-full bg-white border border-pink-400 rounded px-1.5 py-0.5"
-                                        />
-                                      </div>
-                                    )}
-                                  </div>
-                                ) : (
-                                  <>
-                                    {q.text && (
-                                      <div>
-                                        <MathText text={q.text} />
-                                        {q.type === 'tf' && (
-                                          <span className="font-bold ml-2">[ True / False ]</span>
-                                        )}
-                                      </div>
-                                    )}
-
-                                    {q.type === 'passage' && q.passageText && (
-                                      <div className="border border-black p-2 my-1.5">
-                                        {q.passageTitle && (
-                                          <div className="font-bold underline mb-0.5">
-                                            {q.passageTitle}
-                                          </div>
-                                        )}
-                                        <div className="text-justify">
-                                          <MathText text={q.passageText} />
-                                        </div>
-                                      </div>
-                                    )}
-
-                                    {q.type === 'assertion' && (
-                                      <div className="mt-1 space-y-0.5 pl-1">
-                                        <div>
-                                          <span className="font-bold">
-                                            {isHi ? 'अभिकथन (A): ' : 'Assertion (A): '}
-                                          </span>
-                                          <MathText text={q.assertionText || ''} />
-                                        </div>
-                                        <div>
-                                          <span className="font-bold">
-                                            {isHi ? 'कारण (R): ' : 'Reason (R): '}
-                                          </span>
-                                          <MathText text={q.reasonText || ''} />
-                                        </div>
-                                        {q.showAssertionOptions !== false && (
-                                          <div className="grid grid-cols-1 gap-y-0.5 mt-1 pl-1">
-                                            {arOptions.map((opt, oIdx) => (
-                                              <div key={oIdx} className="flex items-start gap-1">
-                                                <span className="font-semibold shrink-0">
-                                                  ({String.fromCharCode(97 + oIdx)})
-                                                </span>
-                                                <MathText text={opt} />
-                                              </div>
-                                            ))}
-                                          </div>
-                                        )}
-                                      </div>
-                                    )}
-
-                                    {q.numberGrid && q.numberGrid.items.length > 0 && (
-                                      <div
-                                        className="grid gap-1.5 my-2"
-                                        style={{
-                                          gridTemplateColumns: `repeat(${q.numberGrid.cols}, minmax(0, 1fr))`,
-                                        }}
-                                      >
-                                        {q.numberGrid.items.map((val, nIdx) => (
-                                          <div
-                                            key={nIdx}
-                                            className="border-[1.1pt] border-black h-8 flex items-center justify-center font-bold"
-                                          >
-                                            {val}
-                                          </div>
-                                        ))}
-                                      </div>
-                                    )}
-
-                                    {q.graphGrid && renderGraphSvg(q.graphGrid)}
-
-                                    {q.figureBox && <FigureBoxView box={q.figureBox} />}
-
-                                    {q.mathVisual && <MathVisualSvg visual={q.mathVisual} />}
-
-                                    {q.table &&
-                                      (q.table.headers.length > 0 || q.table.rows.length > 0) && (
-                                        <table className="w-full mt-1.5 mb-1 border-collapse border border-black">
-                                          <thead>
-                                            {q.table.spreadsheetMode && (
-                                              <tr>
-                                                <th className="border border-black px-1.5 py-0.5 text-center font-bold w-7 bg-neutral-100">
-                                                  #
-                                                </th>
-                                                {q.table.headers.map((_, cIdx) => (
-                                                  <th
-                                                    key={cIdx}
-                                                    className="border border-black px-2 py-0.5 text-center font-bold bg-neutral-100"
-                                                  >
-                                                    {String.fromCharCode(65 + cIdx)}
-                                                  </th>
-                                                ))}
-                                              </tr>
-                                            )}
-                                            {q.table.headers.length > 0 && (
-                                              <tr>
-                                                {q.table.spreadsheetMode && (
-                                                  <th className="border border-black px-1.5 py-0.5 text-center font-bold bg-neutral-100">
-                                                    1
-                                                  </th>
-                                                )}
-                                                {q.table.headers.map((h, hIdx) => (
-                                                  <th
-                                                    key={hIdx}
-                                                    className="border border-black px-2 py-0.5 text-left font-bold"
-                                                  >
-                                                    <MathText text={h} />
-                                                  </th>
-                                                ))}
-                                              </tr>
-                                            )}
-                                          </thead>
-                                          <tbody>
-                                            {q.table.rows.map((row, rIdx) => (
-                                              <tr key={rIdx}>
-                                                {q.table!.spreadsheetMode && (
-                                                  <td className="border border-black px-1.5 py-0.5 text-center font-bold bg-neutral-100">
-                                                    {rIdx + (q.table!.headers.length > 0 ? 2 : 1)}
-                                                  </td>
-                                                )}
-                                                {row.map((cell, cIdx) => (
-                                                  <td
-                                                    key={cIdx}
-                                                    className="border border-black px-2 py-0.5"
-                                                  >
-                                                    <MathText text={cell} />
-                                                  </td>
-                                                ))}
-                                              </tr>
-                                            ))}
-                                          </tbody>
-                                        </table>
-                                      )}
-
-                                    {q.codeBlock && (
-                                      <pre
-                                        className="border border-black px-2.5 py-1.5 my-1.5 font-mono whitespace-pre-wrap break-words leading-snug"
-                                        style={{ fontSize: `${Math.max(8, layout.fontSize - 1)}pt` }}
-                                      >
-                                        {q.codeBlock}
-                                      </pre>
-                                    )}
-
-                                    {q.diagram && (
-                                      <div className={`flex ${alignClass} my-1.5`}>
-                                        <img
-                                          src={q.diagram}
-                                          alt="Question Diagram"
-                                          style={{ width: `${q.diagramWidth || 45}%` }}
-                                          className="max-w-full object-contain"
-                                        />
-                                      </div>
-                                    )}
-
-                                    {q.type === 'mcq' && q.options && q.options.length > 0 && (
-                                      <div className={`grid ${mcqGridClass} gap-x-3 gap-y-0.5 mt-1 pl-1`}>
-                                        {q.options.map((opt, oIdx) => (
-                                          <div key={oIdx} className="flex items-start gap-1">
-                                            <span className="font-semibold shrink-0">
-                                              ({String.fromCharCode(97 + oIdx)})
-                                            </span>
-                                            <MathText text={opt} />
-                                          </div>
-                                        ))}
-                                      </div>
-                                    )}
-
-                                    {hasSubParts && (
-                                      <div className="mt-1 pl-3 space-y-1">
-                                        {q.subParts!.map((sp, sIdx) => (
-                                          <div key={sIdx}>
-                                            <div className="flex items-start gap-1">
-                                              <span className="font-semibold shrink-0">
-                                                ({String.fromCharCode(105 + sIdx)})
-                                              </span>
-                                              <MathText text={sp} />
-                                            </div>
-                                            {needsWorksheetLines && renderWritingLines(2)}
-                                          </div>
-                                        ))}
-                                      </div>
-                                    )}
-
-                                    {q.type === 'match' && q.matchPairs && q.matchPairs.length > 0 && (
-                                      <table className="w-full mt-1.5 border-collapse border border-black">
-                                        <thead>
-                                          <tr>
-                                            <th className="border border-black px-2 py-0.5 text-left font-bold w-1/2">
-                                              Column A
-                                            </th>
-                                            <th className="border border-black px-2 py-0.5 text-left font-bold w-1/2">
-                                              Column B
-                                            </th>
-                                          </tr>
-                                        </thead>
-                                        <tbody>
-                                          {q.matchPairs.map((pair, pIdx) => (
-                                            <tr key={pIdx}>
-                                              <td className="border border-black px-2 py-0.5">
-                                                <span className="font-semibold mr-1">{pIdx + 1}.</span>
-                                                <MathText text={pair.left} />
-                                              </td>
-                                              <td className="border border-black px-2 py-0.5">
-                                                <span className="font-semibold mr-1">
-                                                  ({String.fromCharCode(97 + pIdx)})
-                                                </span>
-                                                <MathText text={pair.right} />
-                                              </td>
-                                            </tr>
-                                          ))}
-                                        </tbody>
-                                      </table>
-                                    )}
-
-                                    {q.orText && (
-                                      <div className="mt-1.5">
-                                        <div className="text-center font-bold tracking-widest my-0.5">
-                                          — {isHi ? 'अथवा' : 'OR'} —
-                                        </div>
-                                        <div>
-                                          <MathText text={q.orText} />
-                                        </div>
-                                        {q.orSubParts && q.orSubParts.length > 0 && (
-                                          <div className="mt-0.5 pl-3 space-y-0.5">
-                                            {q.orSubParts.map((sp, sIdx) => (
-                                              <div key={sIdx} className="flex items-start gap-1">
-                                                <span className="font-semibold shrink-0">
-                                                  ({String.fromCharCode(105 + sIdx)})
-                                                </span>
-                                                <MathText text={sp} />
-                                              </div>
-                                            ))}
-                                          </div>
-                                        )}
-                                      </div>
-                                    )}
-
-                                    {needsWorksheetLines &&
-                                      !hasSubParts &&
-                                      q.type !== 'passage' &&
-                                      renderWritingLines(q.type === 'long' ? longLines : shortLines)}
-                                  </>
-                                )}
-                              </div>
-
-                              {layout.showMarksBadge &&
-                                (isInlineEditing ? (
-                                  <input
-                                    type="number"
-                                    step={0.5}
-                                    min={0}
-                                    value={q.marks}
-                                    onClick={(e) => e.stopPropagation()}
-                                    onChange={(e) =>
-                                      updateQuestionInline(sec.id, q.id, {
-                                        marks: Number(e.target.value) || 0,
-                                      })
-                                    }
-                                    className="w-11 bg-white border border-emerald-500 rounded px-1 py-0.5 text-center font-bold shrink-0"
-                                  />
-                                ) : (
-                                  <span className="font-bold shrink-0 pl-1">[{q.marks}]</span>
-                                ))}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
-
-              {!isDuplicate && (
-                <div className="no-print pt-2 flex justify-center">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      addSection();
-                    }}
-                    className="px-3.5 py-1.5 rounded-full border border-dashed border-sky-400 text-sky-700 text-[10pt] font-bold flex items-center gap-1"
-                  >
-                    <FilePlus2 className="w-3.5 h-3.5" /> Add Section
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Compact Monochrome OMR Bubble Strip */}
-          {showOmrStrip && !layout.showAnswerKey && omrQuestionNumbers.length > 0 && (
-            <div className="mt-3 border-[1.2pt] border-black p-2">
-              <div
-                className="flex items-center justify-between border-b border-black pb-1 mb-1.5 font-bold uppercase"
-                style={{ fontSize: `${Math.max(8, layout.fontSize - 1.5)}pt` }}
-              >
-                <span>
-                  {isHi ? 'OMR उत्तर पत्रक (सही गोले को भरें)' : 'OMR Answer Strip (Darken One Bubble)'}
-                </span>
-                <span>Roll No.: _____________</span>
-              </div>
-              <div className="grid grid-cols-4 gap-x-3 gap-y-1.5">
-                {omrQuestionNumbers.map((qNum) => (
-                  <div
-                    key={qNum}
-                    className="flex items-center gap-1.5"
-                    style={{ fontSize: `${Math.max(7.5, layout.fontSize - 2)}pt` }}
-                  >
-                    <span className="font-bold w-6 shrink-0">Q{qNum}.</span>
-                    <div className="flex items-center gap-1">
-                      {['A', 'B', 'C', 'D'].map((lbl) => (
-                        <span
-                          key={lbl}
-                          className="w-4 h-4 rounded-full border border-black flex items-center justify-center font-bold text-[7pt]"
-                        >
-                          {lbl}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Teacher Blueprint Summary Table */}
-          {showBlueprintSummary && (
-            <div className="mt-3 border-[1.2pt] border-black p-2">
-              <div
-                className="font-bold uppercase border-b border-black pb-0.5 mb-1.5 flex items-center justify-between"
-                style={{ fontSize: `${Math.max(8, layout.fontSize - 1.5)}pt` }}
-              >
-                <span>{isHi ? 'शिक्षक ब्लूप्रिंट सारांश' : 'Teacher Blueprint Summary'}</span>
-                <span>Total: {actualMarks} Marks</span>
-              </div>
-              <table
-                className="w-full border-collapse border border-black"
-                style={{ fontSize: `${Math.max(7.5, layout.fontSize - 2)}pt` }}
-              >
-                <thead>
-                  <tr>
-                    <th className="border border-black px-1.5 py-0.5 text-left">Section</th>
-                    <th className="border border-black px-1.5 py-0.5 text-center">Questions</th>
-                    <th className="border border-black px-1.5 py-0.5 text-left">Types</th>
-                    <th className="border border-black px-1.5 py-0.5 text-right">Marks</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {paper.sections.map((sec) => {
-                    const types = Array.from(
-                      new Set(sec.questions.map((q) => q.type.toUpperCase()))
-                    ).join(', ');
-                    const attempted =
-                      sec.attemptAny && sec.attemptAny > 0 && sec.attemptAny < sec.questions.length
-                        ? `${sec.attemptAny}/${sec.questions.length}`
-                        : String(sec.questions.length);
-                    return (
-                      <tr key={sec.id}>
-                        <td className="border border-black px-1.5 py-0.5 font-semibold">
-                          {sec.title}
-                        </td>
-                        <td className="border border-black px-1.5 py-0.5 text-center">
-                          {attempted}
-                        </td>
-                        <td className="border border-black px-1.5 py-0.5">{types}</td>
-                        <td className="border border-black px-1.5 py-0.5 text-right font-bold">
-                          {calculateSectionMarks(sec)}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {/* Monochrome Exam Footer */}
-          {showFooter && !layout.showAnswerKey && (
-            <div
-              className="mt-3 pt-1.5 border-t border-black flex items-center justify-between font-bold"
-              style={{ fontSize: `${Math.max(8, layout.fontSize - 1.5)}pt` }}
-            >
-              <span className="opacity-75">
-                {meta.setCode ? `Set ${meta.setCode}` : ''}
-              </span>
-              <span className="tracking-wider">
-                {isHi ? '*** शुभकामनाएँ ***' : '*** All The Best ***'}
-              </span>
-              <span>{overflowsPage1 ? 'P.T.O.' : ''}</span>
-            </div>
-          )}
+        <div className="text-left truncate">{leftText}</div>
+        <div className="text-center">{totalPages > 1 ? pageLabel : ''}</div>
+        <div className="text-right">
+          {isLast
+            ? layout.showAnswerKey
+              ? '*** End of Key ***'
+              : isHi
+              ? '*** शुभकामनाएँ ***'
+              : '*** All The Best ***'
+            : isHi
+            ? 'कृ.पृ.उ. (P.T.O.)'
+            : 'P.T.O.'}
         </div>
       </div>
     );
   };
 
+  const renderFlowBlock = (blk: FlowBlock, isStatic: boolean) => {
+    if (blk.kind === 'ans-sec-header') {
+      return (
+        <div className="font-bold uppercase border-b border-black pb-0.5 mb-1 mt-1.5">
+          {blk.sec.title}
+        </div>
+      );
+    }
+
+    if (blk.kind === 'ans-item') {
+      const { q, globalQNum } = blk;
+      return (
+        <div className="q-block flex items-start gap-2 pb-1">
+          <span className="font-bold shrink-0">Q{globalQNum}.</span>
+          <div className="flex-1">
+            <div>
+              {q.answer ? <MathText text={q.answer} /> : <span className="italic">(No answer saved)</span>}
+            </div>
+            {q.orText && (
+              <div className="mt-0.5 pl-2 border-l border-black">
+                <span className="font-bold mr-1">{isHi ? 'अथवा:' : 'OR:'}</span>
+                {q.orAnswer ? (
+                  <MathText text={q.orAnswer} />
+                ) : (
+                  <span className="italic">(No OR answer saved)</span>
+                )}
+              </div>
+            )}
+          </div>
+          {layout.showMarksBadge && <span className="font-bold shrink-0">[{q.marks}]</span>}
+        </div>
+      );
+    }
+
+    if (blk.kind === 'sec-header') {
+      const { sec } = blk;
+      const hasAttemptAny =
+        Boolean(sec.attemptAny) && sec.attemptAny! > 0 && sec.attemptAny! < sec.questions.length;
+      const secMarks = calculateSectionMarks(sec);
+      const hasWordBank = Boolean(sec.wordBank && sec.wordBank.length > 0);
+      const isSecSelected = !isStatic && selectedSecId === sec.id;
+
+      return (
+        <div className="pt-1 pb-1.5">
+          <div
+            onClick={(e) => {
+              if (isStatic) return;
+              e.stopPropagation();
+              setSelectedQ(null);
+              setInlineEditQId(null);
+              setSelectedSecId(isSecSelected ? null : sec.id);
+            }}
+            className={`border-b border-black pb-0.5 mb-1.5 rounded-t transition-colors ${
+              !isStatic ? 'cursor-pointer' : ''
+            } ${isSecSelected ? 'bg-sky-50 ring-2 ring-sky-500 px-1.5 py-0.5' : ''}`}
+          >
+            <div className="flex items-center gap-2 flex-wrap">
+              <span
+                contentEditable={!isStatic}
+                suppressContentEditableWarning
+                onClick={(e) => e.stopPropagation()}
+                onBlur={(e) => updateSectionTitle(sec.id, e.currentTarget.textContent || '')}
+                className="exam-editable font-bold uppercase"
+              >
+                {sec.title}
+              </span>
+              {hasAttemptAny && (
+                <span
+                  className="font-bold italic"
+                  style={{ fontSize: `${Math.max(8, layout.fontSize - 1)}pt` }}
+                >
+                  (
+                  {isHi
+                    ? `किन्हीं ${sec.attemptAny} प्रश्नों के उत्तर दीजिए`
+                    : `Attempt any ${sec.attemptAny}`}
+                  {layout.showMarksBadge ? ` — ${secMarks} Marks` : ''})
+                </span>
+              )}
+            </div>
+            {sec.instruction && (
+              <div
+                contentEditable={!isStatic}
+                suppressContentEditableWarning
+                onClick={(e) => e.stopPropagation()}
+                onBlur={(e) => updateSectionInstruction(sec.id, e.currentTarget.textContent || '')}
+                className="exam-editable italic"
+                style={{ fontSize: `${Math.max(8, layout.fontSize - 1)}pt` }}
+              >
+                {sec.instruction}
+              </div>
+            )}
+          </div>
+
+          {hasWordBank && (
+            <div
+              onClick={(e) => {
+                if (isStatic) return;
+                e.stopPropagation();
+                openWordBankSheet(sec);
+              }}
+              className={`border border-black px-2.5 py-1.5 mb-1 text-center ${
+                !isStatic ? 'cursor-pointer hover:bg-slate-50' : ''
+              }`}
+              style={{ fontSize: `${Math.max(8.5, layout.fontSize - 0.5)}pt` }}
+            >
+              <span className="font-bold uppercase mr-2">
+                {isHi ? 'संकेत बॉक्स:' : 'Help Box:'}
+              </span>
+              <span className="font-semibold">{sec.wordBank!.join('   |   ')}</span>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    if (blk.kind === 'omr-strip') {
+      return (
+        <div className="my-2 border-[1.2pt] border-black p-2">
+          <div
+            className="flex items-center justify-between border-b border-black pb-1 mb-1.5 font-bold uppercase"
+            style={{ fontSize: `${Math.max(8, layout.fontSize - 1.5)}pt` }}
+          >
+            <span>
+              {isHi ? 'OMR उत्तर पत्रक (सही गोले को भरें)' : 'OMR Answer Strip (Darken One Bubble)'}
+            </span>
+            <span>Roll No.: _____________</span>
+          </div>
+          <div className="grid grid-cols-4 gap-x-3 gap-y-1.5">
+            {omrQuestionNumbers.map((qNum) => (
+              <div
+                key={qNum}
+                className="flex items-center gap-1.5"
+                style={{ fontSize: `${Math.max(7.5, layout.fontSize - 2)}pt` }}
+              >
+                <span className="font-bold w-6 shrink-0">Q{qNum}.</span>
+                <div className="flex items-center gap-1">
+                  {['A', 'B', 'C', 'D'].map((lbl) => (
+                    <span
+                      key={lbl}
+                      className="w-4 h-4 rounded-full border border-black flex items-center justify-center font-bold text-[7pt]"
+                    >
+                      {lbl}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    if (blk.kind === 'blueprint-summary') {
+      return (
+        <div className="my-2 border-[1.2pt] border-black p-2">
+          <div
+            className="font-bold uppercase border-b border-black pb-0.5 mb-1.5 flex items-center justify-between"
+            style={{ fontSize: `${Math.max(8, layout.fontSize - 1.5)}pt` }}
+          >
+            <span>{isHi ? 'शिक्षक ब्लूप्रिंट सारांश' : 'Teacher Blueprint Summary'}</span>
+            <span>Total: {actualMarks} Marks</span>
+          </div>
+          <table
+            className="w-full border-collapse border border-black"
+            style={{ fontSize: `${Math.max(7.5, layout.fontSize - 2)}pt` }}
+          >
+            <thead>
+              <tr>
+                <th className="border border-black px-1.5 py-0.5 text-left">Section</th>
+                <th className="border border-black px-1.5 py-0.5 text-center">Questions</th>
+                <th className="border border-black px-1.5 py-0.5 text-left">Types</th>
+                <th className="border border-black px-1.5 py-0.5 text-right">Marks</th>
+              </tr>
+            </thead>
+            <tbody>
+              {paper.sections.map((sec) => {
+                const types = Array.from(
+                  new Set(sec.questions.map((q) => q.type.toUpperCase()))
+                ).join(', ');
+                const attempted =
+                  sec.attemptAny && sec.attemptAny > 0 && sec.attemptAny < sec.questions.length
+                    ? `${sec.attemptAny}/${sec.questions.length}`
+                    : String(sec.questions.length);
+                return (
+                  <tr key={sec.id}>
+                    <td className="border border-black px-1.5 py-0.5 font-semibold">{sec.title}</td>
+                    <td className="border border-black px-1.5 py-0.5 text-center">{attempted}</td>
+                    <td className="border border-black px-1.5 py-0.5">{types}</td>
+                    <td className="border border-black px-1.5 py-0.5 text-right font-bold">
+                      {calculateSectionMarks(sec)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      );
+    }
+
+    // Question block
+    const { sec, q, globalQNum } = blk;
+    const isSelected = !isStatic && selectedQ?.secId === sec.id && selectedQ?.qId === q.id;
+    const isInlineEditing = !isStatic && inlineEditQId === q.id;
+    const alignClass =
+      q.diagramAlign === 'left'
+        ? 'justify-start'
+        : q.diagramAlign === 'right'
+        ? 'justify-end'
+        : 'justify-center';
+    const hasSubParts = Boolean(q.subParts && q.subParts.length > 0);
+    const needsWorksheetLines =
+      isWorksheet && (q.type === 'short' || q.type === 'long' || q.type === 'passage');
+    const arOptions =
+      q.options && q.options.length > 0
+        ? q.options
+        : isHi
+        ? ASSERTION_OPTIONS_HI
+        : ASSERTION_OPTIONS_EN;
+
+    return (
+      <div
+        onClick={(e) => {
+          if (isStatic) return;
+          e.stopPropagation();
+          if (isInlineEditing) return;
+          setSelectedSecId(null);
+          setSelectedQ(isSelected ? null : { secId: sec.id, qId: q.id });
+        }}
+        onDoubleClick={(e) => {
+          if (isStatic) return;
+          e.stopPropagation();
+          setSelectedSecId(null);
+          setSelectedQ({ secId: sec.id, qId: q.id });
+          setInlineEditQId(q.id);
+        }}
+        className={`q-block pb-2 rounded transition-all ${!isStatic ? 'cursor-pointer' : ''} ${
+          isInlineEditing
+            ? 'ring-2 ring-emerald-500 bg-emerald-50/40 px-1.5 py-1'
+            : isSelected
+            ? 'ring-2 ring-sky-500 bg-sky-50/70 px-1.5 py-1'
+            : ''
+        }`}
+      >
+        <div className="flex items-start gap-1.5">
+          <span className="font-bold shrink-0">Q{globalQNum}.</span>
+          <div className="flex-1 min-w-0">
+            {isInlineEditing ? (
+              <div onClick={(e) => e.stopPropagation()} className="space-y-1.5">
+                <textarea
+                  autoFocus
+                  rows={Math.max(2, Math.ceil((q.text || '').length / 65))}
+                  value={q.text}
+                  onChange={(e) => updateQuestionInline(sec.id, q.id, { text: e.target.value })}
+                  className="w-full bg-white border border-emerald-500 rounded px-1.5 py-1 text-black focus:outline-none"
+                  style={{ fontSize: `${layout.fontSize}pt` }}
+                />
+
+                {q.type === 'assertion' && (
+                  <div className="space-y-1 pl-1">
+                    <input
+                      type="text"
+                      value={q.assertionText || ''}
+                      onChange={(e) =>
+                        updateQuestionInline(sec.id, q.id, { assertionText: e.target.value })
+                      }
+                      placeholder="Assertion (A)"
+                      className="w-full bg-white border border-sky-400 rounded px-1.5 py-0.5"
+                    />
+                    <input
+                      type="text"
+                      value={q.reasonText || ''}
+                      onChange={(e) =>
+                        updateQuestionInline(sec.id, q.id, { reasonText: e.target.value })
+                      }
+                      placeholder="Reason (R)"
+                      className="w-full bg-white border border-sky-400 rounded px-1.5 py-0.5"
+                    />
+                  </div>
+                )}
+
+                {q.type === 'mcq' && q.options && (
+                  <div className={`grid ${mcqGridClass} gap-1.5 pl-1`}>
+                    {q.options.map((opt, oIdx) => (
+                      <div key={oIdx} className="flex items-center gap-1">
+                        <span className="font-semibold shrink-0">
+                          ({String.fromCharCode(97 + oIdx)})
+                        </span>
+                        <input
+                          type="text"
+                          value={opt}
+                          onChange={(e) => {
+                            const nextOpts = [...(q.options || [])];
+                            nextOpts[oIdx] = e.target.value;
+                            updateQuestionInline(sec.id, q.id, { options: nextOpts });
+                          }}
+                          className="w-full bg-white border border-sky-400 rounded px-1 py-0.5"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {hasSubParts && (
+                  <div className="space-y-1 pl-3">
+                    {q.subParts!.map((sp, sIdx) => (
+                      <div key={sIdx} className="flex items-center gap-1">
+                        <span className="font-semibold shrink-0">
+                          ({toRoman(sIdx)})
+                        </span>
+                        <input
+                          type="text"
+                          value={sp}
+                          onChange={(e) => {
+                            const nextSubs = [...(q.subParts || [])];
+                            nextSubs[sIdx] = e.target.value;
+                            updateQuestionInline(sec.id, q.id, { subParts: nextSubs });
+                          }}
+                          className="w-full bg-white border border-sky-400 rounded px-1 py-0.5"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {q.orText !== undefined && (
+                  <div className="space-y-0.5">
+                    <div className="text-center font-bold">— {isHi ? 'अथवा' : 'OR'} —</div>
+                    <input
+                      type="text"
+                      value={q.orText}
+                      onChange={(e) => updateQuestionInline(sec.id, q.id, { orText: e.target.value })}
+                      className="w-full bg-white border border-pink-400 rounded px-1.5 py-0.5"
+                    />
+                  </div>
+                )}
+              </div>
+            ) : (
+              <>
+                {q.text && (
+                  <div>
+                    <MathText text={q.text} />
+                    {q.type === 'tf' && <span className="font-bold ml-2">[ True / False ]</span>}
+                  </div>
+                )}
+
+                {q.type === 'passage' && q.passageText && (
+                  <div className="border border-black p-2 my-1.5">
+                    {q.passageTitle && (
+                      <div className="font-bold underline mb-0.5">{q.passageTitle}</div>
+                    )}
+                    <div className="text-justify">
+                      <MathText text={q.passageText} />
+                    </div>
+                  </div>
+                )}
+
+                {q.type === 'assertion' && (
+                  <div className="mt-1 space-y-0.5 pl-1">
+                    <div>
+                      <span className="font-bold">
+                        {isHi ? 'अभिकथन (A): ' : 'Assertion (A): '}
+                      </span>
+                      <MathText text={q.assertionText || ''} />
+                    </div>
+                    <div>
+                      <span className="font-bold">
+                        {isHi ? 'कारण (R): ' : 'Reason (R): '}
+                      </span>
+                      <MathText text={q.reasonText || ''} />
+                    </div>
+                    {q.showAssertionOptions !== false && (
+                      <div className="grid grid-cols-1 gap-y-0.5 mt-1 pl-1">
+                        {arOptions.map((opt, oIdx) => (
+                          <div key={oIdx} className="flex items-start gap-1">
+                            <span className="font-semibold shrink-0">
+                              ({String.fromCharCode(97 + oIdx)})
+                            </span>
+                            <MathText text={opt} />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {q.numberGrid && q.numberGrid.items.length > 0 && (
+                  <div
+                    className="grid gap-1.5 my-2"
+                    style={{
+                      gridTemplateColumns: `repeat(${q.numberGrid.cols}, minmax(0, 1fr))`,
+                    }}
+                  >
+                    {q.numberGrid.items.map((val, nIdx) => (
+                      <div
+                        key={nIdx}
+                        className="border-[1.1pt] border-black h-8 flex items-center justify-center font-bold"
+                      >
+                        {val}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {q.graphGrid && renderGraphSvg(q.graphGrid)}
+
+                {q.figureBox && <FigureBoxView box={q.figureBox} />}
+
+                {q.mathVisual && <MathVisualSvg visual={q.mathVisual} />}
+
+                {q.table && (q.table.headers.length > 0 || q.table.rows.length > 0) && (
+                  <table className="w-full mt-1.5 mb-1 border-collapse border border-black">
+                    <thead>
+                      {q.table.spreadsheetMode && (
+                        <tr>
+                          <th className="border border-black px-1.5 py-0.5 text-center font-bold w-7 bg-neutral-100">
+                            #
+                          </th>
+                          {q.table.headers.map((_, cIdx) => (
+                            <th
+                              key={cIdx}
+                              className="border border-black px-2 py-0.5 text-center font-bold bg-neutral-100"
+                            >
+                              {String.fromCharCode(65 + cIdx)}
+                            </th>
+                          ))}
+                        </tr>
+                      )}
+                      {q.table.headers.length > 0 && (
+                        <tr>
+                          {q.table.spreadsheetMode && (
+                            <th className="border border-black px-1.5 py-0.5 text-center font-bold bg-neutral-100">
+                              1
+                            </th>
+                          )}
+                          {q.table.headers.map((h, hIdx) => (
+                            <th key={hIdx} className="border border-black px-2 py-0.5 text-left font-bold">
+                              <MathText text={h} />
+                            </th>
+                          ))}
+                        </tr>
+                      )}
+                    </thead>
+                    <tbody>
+                      {q.table.rows.map((row, rIdx) => (
+                        <tr key={rIdx}>
+                          {q.table!.spreadsheetMode && (
+                            <td className="border border-black px-1.5 py-0.5 text-center font-bold bg-neutral-100">
+                              {rIdx + (q.table!.headers.length > 0 ? 2 : 1)}
+                            </td>
+                          )}
+                          {row.map((cell, cIdx) => (
+                            <td key={cIdx} className="border border-black px-2 py-0.5">
+                              <MathText text={cell} />
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+
+                {q.codeBlock && (
+                  <pre
+                    className="border border-black px-2.5 py-1.5 my-1.5 font-mono whitespace-pre-wrap break-words leading-snug"
+                    style={{ fontSize: `${Math.max(8, layout.fontSize - 1)}pt` }}
+                  >
+                    {q.codeBlock}
+                  </pre>
+                )}
+
+                {q.diagram && (
+                  <div className={`flex ${alignClass} my-1.5`}>
+                    <img
+                      src={q.diagram}
+                      alt="Question Diagram"
+                      onLoad={() => recomputePages()}
+                      style={{ width: `${q.diagramWidth || 45}%` }}
+                      className="max-w-full object-contain"
+                    />
+                  </div>
+                )}
+
+                {q.type === 'mcq' && q.options && q.options.length > 0 && (
+                  <div className={`grid ${mcqGridClass} gap-x-3 gap-y-0.5 mt-1 pl-1`}>
+                    {q.options.map((opt, oIdx) => (
+                      <div key={oIdx} className="flex items-start gap-1">
+                        <span className="font-semibold shrink-0">
+                          ({String.fromCharCode(97 + oIdx)})
+                        </span>
+                        <MathText text={opt} />
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {hasSubParts && (
+                  <div className="mt-1 pl-3 space-y-1">
+                    {q.subParts!.map((sp, sIdx) => (
+                      <div key={sIdx}>
+                        <div className="flex items-start gap-1">
+                          <span className="font-semibold shrink-0">
+                            ({toRoman(sIdx)})
+                          </span>
+                          <MathText text={sp} />
+                        </div>
+                        {needsWorksheetLines && renderWritingLines(2)}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {q.type === 'match' && q.matchPairs && q.matchPairs.length > 0 && (
+                  <table className="w-full mt-1.5 border-collapse border border-black">
+                    <thead>
+                      <tr>
+                        <th className="border border-black px-2 py-0.5 text-left font-bold w-1/2">
+                          Column A
+                        </th>
+                        <th className="border border-black px-2 py-0.5 text-left font-bold w-1/2">
+                          Column B
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {q.matchPairs.map((pair, pIdx) => (
+                        <tr key={pIdx}>
+                          <td className="border border-black px-2 py-0.5">
+                            <span className="font-semibold mr-1">{pIdx + 1}.</span>
+                            <MathText text={pair.left} />
+                          </td>
+                          <td className="border border-black px-2 py-0.5">
+                            <span className="font-semibold mr-1">
+                              ({String.fromCharCode(97 + pIdx)})
+                            </span>
+                            <MathText text={pair.right} />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+
+                {q.orText && (
+                  <div className="mt-1.5">
+                    <div className="text-center font-bold tracking-widest my-0.5">
+                      — {isHi ? 'अथवा' : 'OR'} —
+                    </div>
+                    <div>
+                      <MathText text={q.orText} />
+                    </div>
+                    {q.orSubParts && q.orSubParts.length > 0 && (
+                      <div className="mt-0.5 pl-3 space-y-0.5">
+                        {q.orSubParts.map((sp, sIdx) => (
+                          <div key={sIdx} className="flex items-start gap-1">
+                            <span className="font-semibold shrink-0">
+                              ({toRoman(sIdx)})
+                            </span>
+                            <MathText text={sp} />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {needsWorksheetLines &&
+                  !hasSubParts &&
+                  q.type !== 'passage' &&
+                  renderWritingLines(q.type === 'long' ? longLines : shortLines)}
+              </>
+            )}
+          </div>
+
+          {layout.showMarksBadge &&
+            (isInlineEditing ? (
+              <input
+                type="number"
+                step={0.5}
+                min={0}
+                value={q.marks}
+                onClick={(e) => e.stopPropagation()}
+                onChange={(e) =>
+                  updateQuestionInline(sec.id, q.id, { marks: Number(e.target.value) || 0 })
+                }
+                className="w-11 bg-white border border-emerald-500 rounded px-1 py-0.5 text-center font-bold shrink-0"
+              />
+            ) : (
+              <span className="font-bold shrink-0 pl-1">[{q.marks}]</span>
+            ))}
+        </div>
+      </div>
+    );
+  };
+
+  const renderSingleA4Page = (blockIndices: number[], pageIdx: number, totalPages: number) => (
+    <div
+      key={`a4-page-${pageIdx}`}
+      ref={(el) => {
+        pageCardRefs.current[pageIdx] = el;
+      }}
+      className="flex flex-col items-center gap-1.5 scroll-mt-24"
+    >
+      {/* Page Badge above each sheet (screen only) */}
+      <div className="no-print flex items-center justify-between w-full max-w-[794px] px-2">
+        <span className="px-3 py-0.5 rounded-full bg-slate-900/80 text-white text-[10px] font-extrabold tracking-wide">
+          Page {pageIdx + 1} of {totalPages}
+        </span>
+        {pageIdx === 0 && totalPages > 1 && (
+          <span className="text-[10px] font-bold text-slate-500">
+            1:1 PDF Page Preview
+          </span>
+        )}
+      </div>
+
+      {/* Scaled Wrapper matching exact visual height of 1 A4 sheet */}
+      <div
+        style={{
+          width: `${Math.ceil(A4_WIDTH_PX * effectiveScale)}px`,
+          height: `${Math.ceil(A4_HEIGHT_PX * effectiveScale)}px`,
+          overflow: 'hidden',
+        }}
+        className="shadow-2xl rounded-sm bg-white shrink-0"
+      >
+        <div
+          style={{
+            width: `${A4_WIDTH_PX}px`,
+            height: `${A4_HEIGHT_PX}px`,
+            transform: `scale(${effectiveScale})`,
+            transformOrigin: 'top left',
+          }}
+        >
+          <div
+            ref={(el) => {
+              pageRefs.current[pageIdx] = el;
+            }}
+            className="exam-sheet exam-a4-page box-border"
+            style={{
+              width: `${A4_WIDTH_PX}px`,
+              height: `${A4_HEIGHT_PX}px`,
+              padding: `${layout.marginMm}mm`,
+              fontFamily: fontStack,
+              fontSize: `${layout.fontSize}pt`,
+              lineHeight: layout.lineHeight,
+            }}
+          >
+            {layout.twoUp ? (
+              <div className="h-full flex flex-col justify-between gap-2">
+                {[false, true].map((isDup, copyIdx) => (
+                  <React.Fragment key={copyIdx}>
+                    {copyIdx === 1 && (
+                      <div className="flex items-center gap-2 py-0.5 select-none">
+                        <span className="text-[10pt] font-bold">✂</span>
+                        <div className="flex-1 border-t border-dashed border-black" />
+                        <span className="text-[8pt] uppercase tracking-widest">Cut Here</span>
+                        <div className="flex-1 border-t border-dashed border-black" />
+                      </div>
+                    )}
+                    <div
+                      className={`relative flex-1 overflow-hidden flex flex-col ${
+                        layout.showBorder ? 'border-[1.3pt] border-black p-[3mm]' : ''
+                      }`}
+                    >
+                      {renderPage1Header(isDup)}
+                      <div className={layout.columns === 2 ? 'exam-two-col' : ''}>
+                        {blockIndices.map((bIdx) => (
+                          <React.Fragment key={`${copyIdx}-${flowBlocks[bIdx].key}`}>
+                            {renderFlowBlock(flowBlocks[bIdx], isDup)}
+                          </React.Fragment>
+                        ))}
+                      </div>
+                    </div>
+                  </React.Fragment>
+                ))}
+              </div>
+            ) : (
+              <div
+                className={`relative w-full h-full overflow-hidden flex flex-col ${
+                  layout.showBorder ? 'border-[1.4pt] border-black p-[4mm]' : ''
+                }`}
+              >
+                {/* Centered Diagonal School Watermark on every A4 page */}
+                {showWatermark && (
+                  <div className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-hidden z-0">
+                    <div
+                      className="font-extrabold uppercase tracking-widest text-center whitespace-nowrap"
+                      style={{
+                        fontSize: '36pt',
+                        opacity: 0.06,
+                        transform: 'rotate(-32deg)',
+                        color: '#000000',
+                      }}
+                    >
+                      {meta.schoolName}
+                    </div>
+                  </div>
+                )}
+
+                <div className="relative z-10 flex flex-col h-full">
+                  {/* Page 1 Full Header OR Page 2+ Running Header */}
+                  {pageIdx === 0
+                    ? renderPage1Header(false)
+                    : showRunningHeader
+                    ? renderRunningHeader()
+                    : null}
+
+                  {/* Page Body */}
+                  <div
+                    className={`flex-1 overflow-hidden ${
+                      layout.columns === 2 ? 'exam-two-col' : ''
+                    }`}
+                  >
+                    {blockIndices.map((bIdx) => {
+                      const blk = flowBlocks[bIdx];
+                      if (!blk) return null;
+                      return (
+                        <React.Fragment key={blk.key}>
+                          {renderFlowBlock(blk, false)}
+                        </React.Fragment>
+                      );
+                    })}
+                  </div>
+
+                  {/* Smart Per-Page Footer */}
+                  {showFooter && renderPageFooter(pageIdx, totalPages)}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  const renderRoughWorkPage = (pageIdx: number, totalPages: number) => (
+    <div
+      key="a4-page-rough"
+      ref={(el) => {
+        pageCardRefs.current[pageIdx] = el;
+      }}
+      className="flex flex-col items-center gap-1.5 scroll-mt-24"
+    >
+      <div className="no-print flex items-center justify-between w-full max-w-[794px] px-2">
+        <span className="px-3 py-0.5 rounded-full bg-slate-900/80 text-white text-[10px] font-extrabold tracking-wide">
+          Page {pageIdx + 1} of {totalPages} • Rough Work Back Page
+        </span>
+      </div>
+
+      <div
+        style={{
+          width: `${Math.ceil(A4_WIDTH_PX * effectiveScale)}px`,
+          height: `${Math.ceil(A4_HEIGHT_PX * effectiveScale)}px`,
+          overflow: 'hidden',
+        }}
+        className="shadow-2xl rounded-sm bg-white shrink-0"
+      >
+        <div
+          style={{
+            width: `${A4_WIDTH_PX}px`,
+            height: `${A4_HEIGHT_PX}px`,
+            transform: `scale(${effectiveScale})`,
+            transformOrigin: 'top left',
+          }}
+        >
+          <div
+            ref={(el) => {
+              pageRefs.current[pageIdx] = el;
+            }}
+            className="exam-sheet exam-a4-page box-border"
+            style={{
+              width: `${A4_WIDTH_PX}px`,
+              height: `${A4_HEIGHT_PX}px`,
+              padding: `${layout.marginMm}mm`,
+              fontFamily: fontStack,
+              fontSize: `${layout.fontSize}pt`,
+              lineHeight: layout.lineHeight,
+            }}
+          >
+            <div
+              className={`relative w-full h-full overflow-hidden flex flex-col ${
+                layout.showBorder ? 'border-[1.4pt] border-black p-[4mm]' : ''
+              }`}
+            >
+              {showWatermark && (
+                <div className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-hidden z-0">
+                  <div
+                    className="font-extrabold uppercase tracking-widest text-center whitespace-nowrap"
+                    style={{
+                      fontSize: '36pt',
+                      opacity: 0.06,
+                      transform: 'rotate(-32deg)',
+                      color: '#000000',
+                    }}
+                  >
+                    {meta.schoolName}
+                  </div>
+                </div>
+              )}
+
+              <div className="relative z-10 flex flex-col h-full">
+                {showRunningHeader && renderRunningHeader()}
+                <div className="text-center font-extrabold uppercase tracking-widest border-b border-dashed border-black pb-1.5 mb-2">
+                  {isHi ? 'रफ कार्य / ROUGH WORK' : 'SPACE FOR ROUGH WORK'}
+                </div>
+                <div className="flex-1 border border-dashed border-black/40 rounded-sm" />
+                {showFooter && renderPageFooter(pageIdx, totalPages)}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  const innerContentWidthPx =
+    A4_WIDTH_PX - layout.marginMm * 2 * MM_TO_PX - (layout.showBorder ? 8 * MM_TO_PX + 6 : 0);
+
   return (
     <div className="space-y-3 pb-44" onClick={clearSelection}>
-      {/* Clean 2-Row Studio Toolbar (Zero Clutter, Large Tap Targets) */}
+      {/* Hidden 1:1 A4 Off-Screen Measurement Stage */}
+      <div
+        aria-hidden="true"
+        className="no-print"
+        style={{
+          position: 'fixed',
+          left: '-12000px',
+          top: 0,
+          width: `${A4_WIDTH_PX}px`,
+          visibility: 'hidden',
+          pointerEvents: 'none',
+          zIndex: -1,
+        }}
+      >
+        <div
+          ref={measureRef}
+          className="exam-sheet box-border"
+          style={{
+            width: `${A4_WIDTH_PX}px`,
+            padding: `${layout.marginMm}mm`,
+            fontFamily: fontStack,
+            fontSize: `${layout.fontSize}pt`,
+            lineHeight: layout.lineHeight,
+          }}
+        >
+          <div className={layout.showBorder ? 'border-[1.4pt] border-black p-[4mm]' : ''}>
+            <div data-m="p1-header">{renderPage1Header(true)}</div>
+            <div data-m="run-header">{renderRunningHeader()}</div>
+            <div
+              style={{
+                width:
+                  layout.columns === 2
+                    ? `${Math.floor((innerContentWidthPx - 18) / 2)}px`
+                    : '100%',
+              }}
+            >
+              {flowBlocks.map((blk, i) => (
+                <div key={`m-${blk.key}`} data-mb={i}>
+                  {renderFlowBlock(blk, true)}
+                </div>
+              ))}
+            </div>
+            <div data-m="footer">{renderPageFooter(0, Math.max(2, pages.length))}</div>
+          </div>
+        </div>
+      </div>
+
+      {/* Clean 2-Row Studio Toolbar */}
       <div
         onClick={(e) => e.stopPropagation()}
         className="no-print liquid-surface rounded-[26px] p-3 space-y-2.5"
@@ -1643,11 +2056,11 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
             ) : (
               <Download className="w-4 h-4" />
             )}
-            {isExporting ? 'Saving...' : 'Export PDF'}
+            {isExporting ? `Page ${exportProgress || '...'}` : `Export PDF (${totalDisplayPages}p)`}
           </button>
         </div>
 
-        {/* Row 2: 4 Equal-Width Studio Tools (Zero Scrolling) */}
+        {/* Row 2: 4 Equal-Width Studio Tools */}
         <div className="grid grid-cols-4 gap-1.5">
           <button
             type="button"
@@ -1698,29 +2111,31 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         <div className="flex items-center justify-between pt-0.5 px-0.5 text-[11px] text-slate-500">
           <div className="flex items-center gap-1.5 min-w-0">
             {!layout.twoUp ? (
-              <button
-                type="button"
-                disabled={isAutoFitting}
-                onClick={handleAutoFit}
-                className={`btn-bouncy px-2.5 py-1 rounded-full text-[11px] font-extrabold flex items-center gap-1 ${
-                  sheetHeight > A4_HEIGHT_PX + 10
-                    ? 'bg-rose-500 text-white shadow-sm'
-                    : 'bg-sky-500/12 text-sky-700 border border-sky-200'
-                }`}
-              >
-                {isAutoFitting ? (
-                  <Loader2 className="w-3 h-3 animate-spin" />
-                ) : sheetHeight > A4_HEIGHT_PX + 10 ? (
-                  <Maximize2 className="w-3 h-3" />
-                ) : (
-                  <Sparkles className="w-3 h-3" />
-                )}
-                {isAutoFitting
-                  ? 'Fitting...'
-                  : sheetHeight > A4_HEIGHT_PX + 10
-                  ? 'Fix Spill (1P)'
-                  : 'Max-Font Fit'}
-              </button>
+              <div className="flex items-center gap-1">
+                <span className="text-[10px] font-extrabold text-slate-500 flex items-center gap-0.5 mr-0.5">
+                  {isAutoFitting ? (
+                    <Loader2 className="w-3 h-3 animate-spin text-sky-500" />
+                  ) : (
+                    <Sparkles className="w-3 h-3 text-sky-500" />
+                  )}
+                  Fit:
+                </span>
+                {([1, 2, 4] as const).map((tp) => (
+                  <button
+                    key={tp}
+                    type="button"
+                    disabled={isAutoFitting}
+                    onClick={() => handleAutoFit(tp)}
+                    className={`btn-bouncy px-2 py-1 rounded-full text-[10px] font-extrabold border ${
+                      pages.length === tp
+                        ? 'bg-emerald-500 text-white border-emerald-500'
+                        : 'bg-white text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    {tp}P
+                  </button>
+                ))}
+              </div>
             ) : (
               <span className="truncate">2-Up Half-Page Mode Active</span>
             )}
@@ -1752,71 +2167,84 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         </div>
       </div>
 
-      {/* Responsive Scaled A4 Sheet Container */}
+      {/* Quick Page Jumper Bar (for multi-page papers) */}
+      {totalDisplayPages > 1 && !layout.twoUp && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="no-print glass-pill rounded-full px-2 py-1.5 flex items-center gap-1.5 shadow-sm"
+        >
+          <button
+            type="button"
+            disabled={activePageIdx <= 0}
+            onClick={() => jumpToPage(activePageIdx - 1)}
+            className="btn-bouncy p-1.5 rounded-full bg-white text-slate-700 disabled:opacity-30 shrink-0"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" />
+          </button>
+
+          <div className="flex-1 flex items-center gap-1 overflow-x-auto px-0.5">
+            {Array.from({ length: totalDisplayPages }).map((_, idx) => {
+              const isRough = hasRoughWorkPage && idx === totalDisplayPages - 1;
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => jumpToPage(idx)}
+                  className={`btn-bouncy shrink-0 px-2.5 py-1 rounded-full text-[11px] font-extrabold transition-colors ${
+                    activePageIdx === idx
+                      ? 'bg-slate-900 text-white shadow-sm'
+                      : 'bg-white/85 text-slate-600 border border-slate-200'
+                  }`}
+                >
+                  {isRough ? `P${idx + 1} Rough` : `P${idx + 1}`}
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            disabled={activePageIdx >= totalDisplayPages - 1}
+            onClick={() => jumpToPage(activePageIdx + 1)}
+            className="btn-bouncy p-1.5 rounded-full bg-white text-slate-700 disabled:opacity-30 shrink-0"
+          >
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Stacked Physical A4 Page Cards (1:1 with PDF) */}
       <div
         ref={containerRef}
-        className="w-full overflow-x-auto flex justify-center"
-        style={{ height: `${Math.ceil(sheetHeight * effectiveScale) + 20}px` }}
+        id="print-root"
+        className="w-full overflow-x-auto flex flex-col items-center gap-5 py-1"
       >
-        <div
-          id="print-root"
-          className="relative"
-          style={{
-            width: `${A4_WIDTH_PX}px`,
-            transform: `scale(${effectiveScale})`,
-            transformOrigin: 'top center',
-          }}
-        >
-          {sheetHeight > A4_HEIGHT_PX + 10 && !layout.twoUp && (
-            <div
-              className="no-print absolute left-0 right-0 z-20 pointer-events-none flex items-center"
-              style={{ top: `${A4_HEIGHT_PX}px` }}
-            >
-              <div className="flex-1 border-t-2 border-dashed border-rose-500" />
-              <span className="px-2 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-extrabold">
-                PAGE 1 ENDS HERE (297mm)
-              </span>
-              <div className="flex-1 border-t-2 border-dashed border-rose-500" />
-            </div>
-          )}
+        {pages.map((blockIndices, pIdx) =>
+          renderSingleA4Page(blockIndices, pIdx, totalDisplayPages)
+        )}
+        {hasRoughWorkPage && renderRoughWorkPage(pages.length, totalDisplayPages)}
 
-          <div
-            ref={sheetRef}
-            className="exam-sheet shadow-2xl rounded-sm"
-            style={{
-              width: '210mm',
-              minHeight: '297mm',
-              padding: `${layout.marginMm}mm`,
+        {!layout.showAnswerKey && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              addSection();
             }}
+            className="no-print btn-bouncy px-5 py-2.5 rounded-full glass-pill text-sky-700 text-xs font-extrabold flex items-center gap-1.5 shadow-sm"
           >
-            {layout.twoUp ? (
-              <div className="flex flex-col justify-between min-h-[280mm] gap-3">
-                <div>{renderPaperCopy(false)}</div>
-
-                <div className="flex items-center gap-2 py-1 select-none">
-                  <span className="text-[10pt] font-bold">✂</span>
-                  <div className="flex-1 border-t border-dashed border-black" />
-                  <span className="text-[8pt] uppercase tracking-widest">Cut Here</span>
-                  <div className="flex-1 border-t border-dashed border-black" />
-                </div>
-
-                <div>{renderPaperCopy(true)}</div>
-              </div>
-            ) : (
-              renderPaperCopy(false)
-            )}
-          </div>
-        </div>
+            <FilePlus2 className="w-4 h-4" /> Add New Section
+          </button>
+        )}
       </div>
 
-      {/* ===== FULL-WIDTH THUMB-FRIENDLY QUESTION ACTION DOCK (Zero Scrolling, Centered) ===== */}
+      {/* ===== FULL-WIDTH THUMB-FRIENDLY QUESTION ACTION DOCK ===== */}
       {activeSelection && (
         <div
           onClick={(e) => e.stopPropagation()}
           className="no-print fixed bottom-3 inset-x-3 z-50 flex justify-center pointer-events-none"
         >
           <div className="w-full max-w-lg glass-sheet rounded-[28px] p-3 space-y-2.5 shadow-2xl pointer-events-auto animate-sheet-up">
-            {/* Header row: Q info + Up/Down + Close */}
             <div className="flex items-center justify-between gap-2 px-1">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="px-2.5 py-0.5 rounded-full bg-slate-900 text-white text-xs font-extrabold shrink-0">
@@ -1857,7 +2285,6 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               </div>
             </div>
 
-            {/* Row 1: Primary Actions (3 big equal buttons) */}
             <div className="grid grid-cols-3 gap-2">
               {inlineEditQId === activeSelection.q.id ? (
                 <button
@@ -1899,7 +2326,6 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               </button>
             </div>
 
-            {/* Row 2: Secondary Actions (2 big equal buttons) */}
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
@@ -2073,7 +2499,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         </div>
       )}
 
-      {/* Layout, Sets, OMR, Blueprint Summary & Worksheet Controls */}
+      {/* Layout, Sets, OMR, Running Header & Export Controls */}
       {showLayoutSheet && (
         <div
           onClick={() => setShowLayoutSheet(false)}
@@ -2089,7 +2515,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               <div>
                 <h3 className="text-sm font-extrabold text-slate-900">A4 Print &amp; Layout</h3>
                 <p className="text-[11px] text-slate-500">
-                  Sets, OMR Strip, 4-Line Primary Rules &amp; Spacing
+                  Sets, OMR Strip, Running Headers &amp; Spacing
                 </p>
               </div>
               <button
@@ -2321,8 +2747,37 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               </button>
             </div>
 
+            <div className="p-3 rounded-2xl bg-slate-100/80 border border-slate-200/90 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-slate-800 text-white flex items-center justify-center">
+                  <FilePlus className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-xs font-extrabold text-slate-900">
+                    Duplex Rough-Work Back Page
+                  </div>
+                  <div className="text-[10px] text-slate-600">
+                    Appends a Rough Work page if total pages are odd
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => updateLayout({ appendRoughWorkPage: !appendRoughWorkPage })}
+                className={`w-11 h-6 rounded-full p-0.5 transition-colors ${
+                  appendRoughWorkPage ? 'bg-slate-900' : 'bg-slate-300'
+                }`}
+              >
+                <div
+                  className={`w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${
+                    appendRoughWorkPage ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+
             <div className="space-y-1.5">
-              <span className="text-[11px] font-bold text-slate-500">Header Template</span>
+              <span className="text-[11px] font-bold text-slate-500">Header Template (Page 1)</span>
               <div className="grid grid-cols-3 gap-2">
                 {(
                   [
@@ -2452,11 +2907,11 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-4 gap-1.5">
+              <div className="grid grid-cols-5 gap-1">
                 <button
                   type="button"
                   onClick={() => updateLayout({ showBorder: !layout.showBorder })}
-                  className={`btn-bouncy py-2 rounded-xl text-[11px] font-bold border ${
+                  className={`btn-bouncy py-2 rounded-xl text-[10px] font-bold border ${
                     layout.showBorder
                       ? 'bg-slate-900 text-white border-slate-900'
                       : 'bg-white text-slate-600 border-slate-200'
@@ -2467,7 +2922,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                 <button
                   type="button"
                   onClick={() => updateLayout({ compactHeader: !layout.compactHeader })}
-                  className={`btn-bouncy py-2 rounded-xl text-[11px] font-bold border ${
+                  className={`btn-bouncy py-2 rounded-xl text-[10px] font-bold border ${
                     layout.compactHeader
                       ? 'bg-slate-900 text-white border-slate-900'
                       : 'bg-white text-slate-600 border-slate-200'
@@ -2477,19 +2932,30 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                 </button>
                 <button
                   type="button"
+                  onClick={() => updateLayout({ showRunningHeader: !showRunningHeader })}
+                  className={`btn-bouncy py-2 rounded-xl text-[10px] font-bold border ${
+                    showRunningHeader
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-white text-slate-600 border-slate-200'
+                  }`}
+                >
+                  P2+ Hdr
+                </button>
+                <button
+                  type="button"
                   onClick={() => updateLayout({ showWatermark: !showWatermark })}
-                  className={`btn-bouncy py-2 rounded-xl text-[11px] font-bold border ${
+                  className={`btn-bouncy py-2 rounded-xl text-[10px] font-bold border ${
                     showWatermark
                       ? 'bg-slate-900 text-white border-slate-900'
                       : 'bg-white text-slate-600 border-slate-200'
                   }`}
                 >
-                  Watermark
+                  Mark
                 </button>
                 <button
                   type="button"
                   onClick={() => updateLayout({ showFooter: !showFooter })}
-                  className={`btn-bouncy py-2 rounded-xl text-[11px] font-bold border ${
+                  className={`btn-bouncy py-2 rounded-xl text-[10px] font-bold border ${
                     showFooter
                       ? 'bg-slate-900 text-white border-slate-900'
                       : 'bg-white text-slate-600 border-slate-200'

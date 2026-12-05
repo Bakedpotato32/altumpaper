@@ -31,6 +31,9 @@ interface QuestionEditorModalProps {
 
 type EditorTab = 'content' | 'extras' | 'answer';
 
+const ROMAN_NUMS = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x', 'xi', 'xii'];
+const toRoman = (i: number) => ROMAN_NUMS[i] || String(i + 1);
+
 const TYPES: { id: QuestionType; label: string }[] = [
   { id: 'mcq', label: 'MCQ' },
   { id: 'short', label: 'Short' },
@@ -690,7 +693,7 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                   {(draft.subParts || []).map((sp, idx) => (
                     <div key={idx} className="flex items-center gap-2">
                       <span className="text-xs font-bold text-slate-400 w-6 text-center">
-                        ({String.fromCharCode(105 + idx)})
+                        ({toRoman(idx)})
                       </span>
                       <input
                         type="text"

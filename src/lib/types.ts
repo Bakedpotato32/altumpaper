@@ -168,8 +168,10 @@ export interface LayoutSettings {
   worksheetLongLines?: number;
   showOmrStrip?: boolean;
   showBlueprintSummary?: boolean;
+  showRunningHeader?: boolean;
   showWatermark?: boolean;
   showFooter?: boolean;
+  appendRoughWorkPage?: boolean;
   showBorder: boolean;
   showMarksBadge: boolean;
   compactHeader: boolean;
