@@ -74,7 +74,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-[60] bg-slate-900/30 backdrop-blur-md flex items-end sm:items-center justify-center p-2 sm:p-4"
+      className="fixed inset-0 z-[80] bg-slate-900/30 backdrop-blur-md flex items-end sm:items-center justify-center p-2 sm:p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}

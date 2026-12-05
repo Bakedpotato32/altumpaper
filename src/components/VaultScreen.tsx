@@ -92,7 +92,7 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
   });
 
   return (
-    <div className="space-y-4 pb-28 animate-pop-in" onClick={() => setConfirmDeleteId(null)}>
+    <div className="space-y-4 pb-28" onClick={() => setConfirmDeleteId(null)}>
       {/* Header + Backup/Restore Card */}
       <div
         onClick={(e) => e.stopPropagation()}

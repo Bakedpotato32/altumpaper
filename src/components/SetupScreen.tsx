@@ -375,7 +375,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
     meta.language === 'hi' ? 'हिन्दी' : meta.language === 'bilingual' ? 'Bilingual' : 'English';
 
   return (
-    <div className="space-y-4 pb-28 animate-pop-in">
+    <div className="space-y-4 pb-28">
       {/* 1. School Switcher Strip */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1 pt-0.5">
         {schools.map((s) => {
@@ -920,7 +920,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
       {showNewPresetSheet && (
         <div
           onClick={() => setShowNewPresetSheet(false)}
-          className="fixed inset-0 z-[60] bg-slate-900/35 backdrop-blur-md flex items-end sm:items-center justify-center p-2 sm:p-4"
+          className="fixed inset-0 z-[80] bg-slate-900/35 backdrop-blur-md flex items-end sm:items-center justify-center p-2 sm:p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -1077,7 +1077,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
       {showHeaderSheet && (
         <div
           onClick={() => setShowHeaderSheet(false)}
-          className="fixed inset-0 z-[60] bg-slate-900/30 backdrop-blur-md flex items-end sm:items-center justify-center p-2 sm:p-4"
+          className="fixed inset-0 z-[80] bg-slate-900/30 backdrop-blur-md flex items-end sm:items-center justify-center p-2 sm:p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -1363,7 +1363,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
       {showAddSchool && (
         <div
           onClick={() => setShowAddSchool(false)}
-          className="fixed inset-0 z-[60] bg-slate-900/30 backdrop-blur-md flex items-end sm:items-center justify-center p-2 sm:p-4"
+          className="fixed inset-0 z-[80] bg-slate-900/30 backdrop-blur-md flex items-end sm:items-center justify-center p-2 sm:p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}

@@ -236,7 +236,7 @@ export const DiagramStudioModal: React.FC<DiagramStudioModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[60] bg-slate-900/40 backdrop-blur-md flex items-end sm:items-center justify-center p-2 sm:p-4">
+    <div className="fixed inset-0 z-[80] bg-slate-900/40 backdrop-blur-md flex items-end sm:items-center justify-center p-2 sm:p-4">
       <div className="glass-sheet w-full max-w-lg rounded-[30px] p-4 space-y-3 max-h-[92vh] overflow-y-auto animate-sheet-up">
         <div className="w-10 h-1.5 rounded-full bg-slate-300/80 mx-auto" />
 

@@ -105,7 +105,7 @@ export const AboutUpdateModal: React.FC<AboutUpdateModalProps> = ({
   return (
     <div
       onClick={onClose}
-      className="no-print fixed inset-0 z-[60] bg-slate-900/35 backdrop-blur-sm flex items-end sm:items-center justify-center p-2 sm:p-4"
+      className="no-print fixed inset-0 z-[80] bg-slate-900/35 backdrop-blur-sm flex items-end sm:items-center justify-center p-2 sm:p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}

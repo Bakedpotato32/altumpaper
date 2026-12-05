@@ -118,6 +118,21 @@ export default function App() {
     Boolean(editingTarget) ||
     Boolean(diagramTarget);
 
+  const fullModalOpen =
+    showPromptModal ||
+    showImportModal ||
+    showAboutModal ||
+    setupSheetOpen ||
+    Boolean(editingTarget) ||
+    Boolean(diagramTarget);
+
+  useEffect(() => {
+    document.body.style.overflow = fullModalOpen ? 'hidden' : '';
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [fullModalOpen]);
+
   const showToast = (msg: string) => setToast(msg);
 
   useEffect(() => {
@@ -658,10 +673,16 @@ export default function App() {
         onSave={handleSaveDiagram}
       />
 
-      {/* Floating Glass Toast */}
+      {/* Centered Floating Glass Toast (Tap to Dismiss) */}
       {toast && (
-        <div className="no-print fixed top-16 left-1/2 -translate-x-1/2 z-[70] px-4 py-2 rounded-full bg-slate-900/90 text-white text-xs font-bold shadow-xl animate-sheet-up max-w-[90vw] text-center">
-          {toast}
+        <div className="no-print fixed top-4 inset-x-3 z-[95] flex justify-center pointer-events-none">
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            className="pointer-events-auto max-w-md px-4 py-2.5 rounded-2xl bg-slate-900/92 backdrop-blur-md text-white text-xs font-bold shadow-2xl border border-white/15 animate-sheet-up text-center break-words leading-snug"
+          >
+            {toast}
+          </button>
         </div>
       )}
     </div>
