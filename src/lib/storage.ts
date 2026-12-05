@@ -4,6 +4,7 @@ import { DEFAULT_BLUEPRINT_TEMPLATES, DEFAULT_SCHOOLS } from './presets';
 import {
   BankQuestion,
   BlueprintTemplate,
+  BoardPreset,
   ExamPaper,
   QuestionItem,
   QuestionSection,
@@ -14,6 +15,7 @@ const SCHOOLS_KEY = 'altumpaper_schools_v1';
 const VAULT_KEY = 'altumpaper_vault_v1';
 const BANK_KEY = 'altumpaper_qbank_v1';
 const BLUEPRINTS_KEY = 'altumpaper_blueprints_v1';
+const CUSTOM_PRESETS_KEY = 'altumpaper_custom_presets_v1';
 
 interface NativePrintPlugin {
   print(options: { jobName: string; landscape?: boolean }): Promise<void>;
@@ -60,6 +62,26 @@ export function saveBlueprints(templates: BlueprintTemplate[]): void {
     localStorage.setItem(BLUEPRINTS_KEY, JSON.stringify(templates));
   } catch {
     // ignore
+  }
+}
+
+
+export function loadCustomPresets(): BoardPreset[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_PRESETS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomPresets(presets: BoardPreset[]): void {
+  try {
+    localStorage.setItem(CUSTOM_PRESETS_KEY, JSON.stringify(presets));
+  } catch {
+    // ignore quota errors
   }
 }
 
@@ -162,7 +184,8 @@ export async function exportBackupToDownloads(
   schools: SchoolPreset[],
   vault: ExamPaper[],
   questionBank: BankQuestion[],
-  blueprints: BlueprintTemplate[]
+  blueprints: BlueprintTemplate[],
+  customPresets: BoardPreset[] = []
 ): Promise<{ savedPath: string }> {
   const dateStamp = new Date().toISOString().slice(0, 10);
   const fileName = `AltumPaper_Backup_${dateStamp}.json`;
@@ -175,6 +198,7 @@ export async function exportBackupToDownloads(
       vault,
       questionBank,
       blueprints,
+      customPresets,
     },
     null,
     2
@@ -205,6 +229,7 @@ export function restoreBackupFromJSON(rawText: string): {
   vault?: ExamPaper[];
   questionBank?: BankQuestion[];
   blueprints?: BlueprintTemplate[];
+  customPresets?: BoardPreset[];
   error?: string;
 } {
   try {
@@ -225,13 +250,17 @@ export function restoreBackupFromJSON(rawText: string): {
       Array.isArray(parsed.blueprints) && parsed.blueprints.length > 0
         ? parsed.blueprints
         : loadBlueprints();
+    const customPresets: BoardPreset[] = Array.isArray(parsed.customPresets)
+      ? parsed.customPresets
+      : loadCustomPresets();
 
     saveSchools(schools);
     saveBlueprints(blueprints);
+    saveCustomPresets(customPresets);
     localStorage.setItem(VAULT_KEY, JSON.stringify(vault));
     localStorage.setItem(BANK_KEY, JSON.stringify(questionBank));
 
-    return { schools, vault, questionBank, blueprints };
+    return { schools, vault, questionBank, blueprints, customPresets };
   } catch (err: any) {
     return { error: `Could not read backup JSON: ${err?.message || 'syntax error'}` };
   }

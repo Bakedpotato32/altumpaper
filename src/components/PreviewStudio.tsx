@@ -41,7 +41,8 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { exportPagesToPDF } from '../lib/pdfExport';
-import { runPreflightCheck } from '../lib/preflight';
+import { hapticSuccess, hapticTap, hapticWarn } from '../lib/haptics';
+import { PreflightIssue, runPreflightCheck } from '../lib/preflight';
 import { ASSERTION_OPTIONS_EN, ASSERTION_OPTIONS_HI, READING_TIME_NOTES } from '../lib/presets';
 import { exportProjectorQuizHTML } from '../lib/quizExport';
 import { generateShuffledSet } from '../lib/shuffler';
@@ -160,6 +161,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   const pageCardRefs = useRef<(HTMLDivElement | null)[]>([]);
   const [activePageIdx, setActivePageIdx] = useState(0);
   const [pages, setPages] = useState<number[][]>([[]]);
+  const [oversizedIssues, setOversizedIssues] = useState<PreflightIssue[]>([]);
 
   const actualMarks = calculatePaperMarks(paper);
   const marksDiff = actualMarks - paper.meta.maxMarks;
@@ -179,7 +181,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   const shortLines = layout.worksheetShortLines ?? 3;
   const longLines = layout.worksheetLongLines ?? 6;
   const effectiveScale = Math.min(1.4, fitScale * zoomMul);
-  const preflightIssues = runPreflightCheck(paper);
+  const preflightIssues = useMemo(() => [...runPreflightCheck(paper), ...oversizedIssues], [paper, oversizedIssues]);
 
   const omrQuestionNumbers = useMemo(() => {
     const nums: number[] = [];
@@ -286,6 +288,26 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
       const el = root.querySelector<HTMLElement>(`[data-mb="${i}"]`);
       return el ? el.getBoundingClientRect().height : 0;
     });
+
+    const nextOversized: PreflightIssue[] = [];
+    flowBlocks.forEach((blk, i) => {
+      if (blk.kind === 'question' && heights[i] > nextBudget) {
+        nextOversized.push({
+          id: `oversized-${blk.q.id}`,
+          severity: 'warn',
+          title: `Q${blk.globalQNum} is taller than 1 full A4 page`,
+          detail: 'Shrink its diagram/table, lower font size, or split sub-parts so it never clips.',
+          actionType: 'editQuestion',
+          sectionId: blk.sec.id,
+          question: blk.q,
+        });
+      }
+    });
+    setOversizedIssues((prev) =>
+      prev.map((x) => x.id).join(',') === nextOversized.map((x) => x.id).join(',')
+        ? prev
+        : nextOversized
+    );
 
     const nextPages: number[][] = [];
     let currentPage: number[] = [];
@@ -526,7 +548,18 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
       .filter((sec) => sec.questions.length > 0 || paper.sections.length === 1);
     onChangePaper({ ...paper, sections });
     clearSelection();
+    hapticWarn();
     onToast('Question deleted (tap Undo to restore)');
+  };
+
+  const handleQuickAddQuestion = () => {
+    hapticTap();
+    if (paper.sections.length === 0) {
+      addSection();
+      return;
+    }
+    const lastSec = paper.sections[paper.sections.length - 1];
+    addQuestionToSection(lastSec.id);
   };
 
   const addQuestionToSection = (secId: string) => {
@@ -687,6 +720,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
       const res = await exportPagesToPDF(nodes, getFileBaseName(), (cur, tot) => {
         setExportProgress(`${cur}/${tot}`);
       });
+      hapticSuccess();
       onToast(`PDF saved (${nodes.length}p): ${res.savedPath}`);
     } catch (err: any) {
       onToast(`PDF export failed: ${err?.message || 'Try again'}`);
@@ -719,6 +753,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
       await exportPagesToPDF(keyNodes, `${baseName}_AnswerKey`);
 
       onChangePaper({ ...paper, layout: { ...paper.layout, showAnswerKey: prevKeyState } });
+      hapticSuccess();
       onToast('Saved BOTH Paper & Answer Key PDFs to Downloads!');
     } catch (err: any) {
       onChangePaper({ ...paper, layout: { ...paper.layout, showAnswerKey: prevKeyState } });
@@ -2060,16 +2095,25 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
           </button>
         </div>
 
-        {/* Row 2: 4 Equal-Width Studio Tools */}
-        <div className="grid grid-cols-4 gap-1.5">
+        {/* Row 2: 5-Button Stacked Icon Studio Toolbar (+ Q Shortcut) */}
+        <div className="grid grid-cols-5 gap-1.5">
+          <button
+            type="button"
+            onClick={handleQuickAddQuestion}
+            className="btn-bouncy py-1.5 rounded-2xl bg-slate-900 text-white text-[10px] font-extrabold flex flex-col items-center justify-center gap-0.5 shadow-sm"
+          >
+            <Plus className="w-3.5 h-3.5" /> Add Q
+          </button>
+
           <button
             type="button"
             onClick={() => {
+              hapticTap();
               const next = !isWorksheet;
               updateLayout({ worksheetMode: next });
               onToast(next ? 'Worksheet Lines ON' : 'Worksheet Lines OFF');
             }}
-            className={`btn-bouncy py-2 rounded-2xl text-xs font-bold flex items-center justify-center gap-1 border ${
+            className={`btn-bouncy py-1.5 rounded-2xl text-[10px] font-bold flex flex-col items-center justify-center gap-0.5 border ${
               isWorksheet
                 ? 'bg-emerald-500 text-white border-emerald-500 shadow-sm'
                 : 'bg-white text-slate-700 border-slate-200'
@@ -2080,8 +2124,11 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
 
           <button
             type="button"
-            onClick={() => updateLayout({ showAnswerKey: !layout.showAnswerKey })}
-            className={`btn-bouncy py-2 rounded-2xl text-xs font-bold flex items-center justify-center gap-1 border ${
+            onClick={() => {
+              hapticTap();
+              updateLayout({ showAnswerKey: !layout.showAnswerKey });
+            }}
+            className={`btn-bouncy py-1.5 rounded-2xl text-[10px] font-bold flex flex-col items-center justify-center gap-0.5 border ${
               layout.showAnswerKey
                 ? 'bg-gradient-to-r from-amber-500 to-pink-500 text-white border-transparent shadow-sm'
                 : 'bg-white text-slate-700 border-slate-200'
@@ -2092,16 +2139,22 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
 
           <button
             type="button"
-            onClick={() => setShowReorder(true)}
-            className="btn-bouncy py-2 rounded-2xl bg-white text-slate-700 border border-slate-200 text-xs font-bold flex items-center justify-center gap-1"
+            onClick={() => {
+              hapticTap();
+              setShowReorder(true);
+            }}
+            className="btn-bouncy py-1.5 rounded-2xl bg-white text-slate-700 border border-slate-200 text-[10px] font-bold flex flex-col items-center justify-center gap-0.5"
           >
             <ListOrdered className="w-3.5 h-3.5 text-sky-500" /> Order
           </button>
 
           <button
             type="button"
-            onClick={() => setShowLayoutSheet(true)}
-            className="btn-bouncy py-2 rounded-2xl bg-white text-slate-700 border border-slate-200 text-xs font-bold flex items-center justify-center gap-1"
+            onClick={() => {
+              hapticTap();
+              setShowLayoutSheet(true);
+            }}
+            className="btn-bouncy py-1.5 rounded-2xl bg-white text-slate-700 border border-slate-200 text-[10px] font-bold flex flex-col items-center justify-center gap-0.5"
           >
             <SlidersHorizontal className="w-3.5 h-3.5 text-pink-500" /> Layout
           </button>

@@ -44,6 +44,10 @@ export interface BoardPreset {
   time: string;
   readingTimeNote: boolean;
   defaultLanguage?: Language;
+  isCustom?: boolean;
+  headerStyle?: HeaderStyle;
+  worksheetMode?: boolean;
+  worksheetLineStyle?: WorksheetLineStyle;
   rows: BlueprintRow[];
 }
 

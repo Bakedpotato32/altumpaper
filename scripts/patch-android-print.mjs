@@ -4,7 +4,7 @@ import path from 'path';
 const pkgDir = path.join('android', 'app', 'src', 'main', 'java', 'com', 'altumpaper', 'app');
 fs.mkdirSync(pkgDir, { recursive: true });
 
-// 1. Patch AndroidManifest.xml to allow in-app APK install requests
+// 1. Patch AndroidManifest.xml for in-app APK installs
 const manifestPath = path.join('android', 'app', 'src', 'main', 'AndroidManifest.xml');
 if (fs.existsSync(manifestPath)) {
   let manifest = fs.readFileSync(manifestPath, 'utf8');
@@ -12,11 +12,36 @@ if (fs.existsSync(manifestPath)) {
   if (!manifest.includes('REQUEST_INSTALL_PACKAGES')) {
     manifest = manifest.replace('</manifest>', `    ${installPerm}\n</manifest>`);
     fs.writeFileSync(manifestPath, manifest, 'utf8');
-    console.log('Added REQUEST_INSTALL_PACKAGES permission to AndroidManifest.xml');
+    console.log('✓ Added REQUEST_INSTALL_PACKAGES to AndroidManifest.xml');
   }
 }
 
-// 2. Ensure file_paths.xml exposes cache-path for FileProvider APK installs
+// 2. Patch android/app/build.gradle with Release Signing Config (when keystore exists)
+const gradlePath = path.join('android', 'app', 'build.gradle');
+const keystorePath = path.join('android', 'app', 'release.keystore');
+if (fs.existsSync(gradlePath) && fs.existsSync(keystorePath)) {
+  let gradle = fs.readFileSync(gradlePath, 'utf8');
+  if (!gradle.includes('signingConfigs')) {
+    const signingBlock = `    signingConfigs {
+        release {
+            storeFile file("release.keystore")
+            storePassword System.getenv("KEYSTORE_PASSWORD")
+            keyAlias System.getenv("KEY_ALIAS")
+            keyPassword System.getenv("KEY_PASSWORD")
+        }
+    }
+    buildTypes {`;
+    gradle = gradle.replace('    buildTypes {', signingBlock);
+    gradle = gradle.replace(
+      'minifyEnabled false',
+      'signingConfig signingConfigs.release\n            minifyEnabled false'
+    );
+    fs.writeFileSync(gradlePath, gradle, 'utf8');
+    console.log('✓ Patched android/app/build.gradle with permanent Release Signing');
+  }
+}
+
+// 3. Ensure file_paths.xml exposes cache-path for FileProvider APK installs
 const xmlDir = path.join('android', 'app', 'src', 'main', 'res', 'xml');
 fs.mkdirSync(xmlDir, { recursive: true });
 const filePathsXml = `<?xml version="1.0" encoding="utf-8"?>
@@ -28,7 +53,7 @@ const filePathsXml = `<?xml version="1.0" encoding="utf-8"?>
 `;
 fs.writeFileSync(path.join(xmlDir, 'file_paths.xml'), filePathsXml, 'utf8');
 
-// 3. Write NativePrintPlugin (Print + Direct Downloads PDF/JSON + In-App APK Updater)
+// 4. Write NativePrintPlugin (Print + Downloads PDF/JSON/HTML + Progress APK Updater/Saver)
 const pluginJava = `package com.altumpaper.app;
 
 import android.content.ContentResolver;
@@ -42,6 +67,7 @@ import android.print.PrintAttributes;
 import android.print.PrintDocumentAdapter;
 import android.print.PrintManager;
 import android.provider.MediaStore;
+import android.provider.Settings;
 import android.util.Base64;
 import android.webkit.WebView;
 import androidx.core.content.FileProvider;
@@ -51,6 +77,7 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -113,9 +140,7 @@ public class NativePrintPlugin extends Plugin {
                 }
             } else {
                 File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-                if (!dir.exists()) {
-                    dir.mkdirs();
-                }
+                if (!dir.exists()) dir.mkdirs();
                 File outFile = new File(dir, fileName);
                 try (FileOutputStream fos = new FileOutputStream(outFile)) {
                     fos.write(data);
@@ -129,6 +154,53 @@ public class NativePrintPlugin extends Plugin {
         } catch (Exception e) {
             call.reject("Failed to save file: " + e.getMessage());
         }
+    }
+
+    private String copyFileToDownloads(File sourceFile, String fileName, String mimeType) throws Exception {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
+            values.put(MediaStore.MediaColumns.MIME_TYPE, mimeType);
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+
+            ContentResolver resolver = getContext().getContentResolver();
+            Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+            if (uri == null) throw new Exception("Could not create file in Downloads");
+            try (InputStream in = new FileInputStream(sourceFile);
+                 OutputStream out = resolver.openOutputStream(uri)) {
+                if (out == null) throw new Exception("Could not open Downloads stream");
+                byte[] buf = new byte[8192];
+                int len;
+                while ((len = in.read(buf)) != -1) {
+                    out.write(buf, 0, len);
+                }
+                out.flush();
+            }
+        } else {
+            File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+            if (!dir.exists()) dir.mkdirs();
+            File outFile = new File(dir, fileName);
+            try (InputStream in = new FileInputStream(sourceFile);
+                 FileOutputStream out = new FileOutputStream(outFile)) {
+                byte[] buf = new byte[8192];
+                int len;
+                while ((len = in.read(buf)) != -1) {
+                    out.write(buf, 0, len);
+                }
+                out.flush();
+            }
+        }
+        return "Downloads/" + fileName;
+    }
+
+    private void emitProgress(long downloaded, long total, String phase) {
+        JSObject data = new JSObject();
+        data.put("downloadedBytes", downloaded);
+        data.put("totalBytes", total);
+        int pct = total > 0 ? (int) Math.min(100, (downloaded * 100L) / total) : -1;
+        data.put("percent", pct);
+        data.put("phase", phase);
+        notifyListeners("updateProgress", data);
     }
 
     @PluginMethod
@@ -155,7 +227,6 @@ public class NativePrintPlugin extends Plugin {
         writeBytesToDownloads(fileName, "application/json", bytes, call);
     }
 
-
     @PluginMethod
     public void saveHtmlToDownloads(PluginCall call) {
         String fileName = call.getString("fileName", "AltumPaper_Quiz.html");
@@ -171,6 +242,10 @@ public class NativePrintPlugin extends Plugin {
     @PluginMethod
     public void downloadAndInstallApk(PluginCall call) {
         String apkUrl = call.getString("url");
+        String fileName = call.getString("fileName", "AltumPaper-Update.apk");
+        boolean saveToDownloads = Boolean.TRUE.equals(call.getBoolean("saveToDownloads", false));
+        boolean installAfter = Boolean.TRUE.equals(call.getBoolean("installAfter", true));
+
         if (apkUrl == null || apkUrl.isEmpty()) {
             call.reject("Missing APK download URL");
             return;
@@ -179,9 +254,10 @@ public class NativePrintPlugin extends Plugin {
         new Thread(() -> {
             HttpURLConnection conn = null;
             try {
+                emitProgress(0, 0, "connecting");
                 String currentUrl = apkUrl;
                 int redirects = 0;
-                while (redirects < 5) {
+                while (redirects < 6) {
                     URL url = new URL(currentUrl);
                     conn = (HttpURLConnection) url.openConnection();
                     conn.setInstanceFollowRedirects(true);
@@ -209,10 +285,12 @@ public class NativePrintPlugin extends Plugin {
                     return;
                 }
 
+                long totalBytes = conn.getContentLength();
                 File outFile = new File(getContext().getCacheDir(), "altumpaper-update.apk");
-                if (outFile.exists()) {
-                    outFile.delete();
-                }
+                if (outFile.exists()) outFile.delete();
+
+                long downloaded = 0;
+                long lastEmit = 0;
 
                 try (InputStream in = conn.getInputStream();
                      FileOutputStream out = new FileOutputStream(outFile)) {
@@ -220,8 +298,51 @@ public class NativePrintPlugin extends Plugin {
                     int len;
                     while ((len = in.read(buf)) != -1) {
                         out.write(buf, 0, len);
+                        downloaded += len;
+                        long now = System.currentTimeMillis();
+                        if (now - lastEmit >= 100) {
+                            emitProgress(downloaded, totalBytes, "downloading");
+                            lastEmit = now;
+                        }
                     }
                     out.flush();
+                }
+
+                emitProgress(downloaded, totalBytes > 0 ? totalBytes : downloaded, saveToDownloads ? "saving" : "installing");
+
+                String savedPath = null;
+                if (saveToDownloads) {
+                    savedPath = copyFileToDownloads(outFile, fileName, "application/vnd.android.package-archive");
+                }
+
+                if (!installAfter) {
+                    emitProgress(downloaded, totalBytes > 0 ? totalBytes : downloaded, "done");
+                    JSObject ret = new JSObject();
+                    ret.put("started", false);
+                    ret.put("savedPath", savedPath != null ? savedPath : "Downloads/" + fileName);
+                    call.resolve(ret);
+                    return;
+                }
+
+                // Check Android 8+ "Install unknown apps" permission before launching installer
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getContext().getPackageManager().canRequestPackageInstalls()) {
+                    final String finalSavedPath = savedPath;
+                    getActivity().runOnUiThread(() -> {
+                        try {
+                            Intent settingsIntent = new Intent(
+                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:" + getContext().getPackageName())
+                            );
+                            settingsIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            getActivity().startActivity(settingsIntent);
+                        } catch (Exception ignored) {}
+                        JSObject ret = new JSObject();
+                        ret.put("started", false);
+                        ret.put("needsPermission", true);
+                        if (finalSavedPath != null) ret.put("savedPath", finalSavedPath);
+                        call.resolve(ret);
+                    });
+                    return;
                 }
 
                 Uri apkUri = FileProvider.getUriForFile(
@@ -234,11 +355,13 @@ public class NativePrintPlugin extends Plugin {
                 intent.setDataAndType(apkUri, "application/vnd.android.package-archive");
                 intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
 
+                final String finalSavedPath = savedPath;
                 getActivity().runOnUiThread(() -> {
                     try {
                         getActivity().startActivity(intent);
                         JSObject ret = new JSObject();
                         ret.put("started", true);
+                        if (finalSavedPath != null) ret.put("savedPath", finalSavedPath);
                         call.resolve(ret);
                     } catch (Exception e) {
                         call.reject("Could not launch installer: " + e.getMessage());
@@ -270,4 +393,4 @@ public class MainActivity extends BridgeActivity {
 
 fs.writeFileSync(path.join(pkgDir, 'NativePrintPlugin.java'), pluginJava, 'utf8');
 fs.writeFileSync(path.join(pkgDir, 'MainActivity.java'), mainActivityJava, 'utf8');
-console.log('Patched Android NativePrintPlugin (Print + Downloads + In-App APK Updater).');
+console.log('✓ Patched NativePrintPlugin (Progress Updater + Save APK + Release Signing).');

@@ -27,11 +27,13 @@ import {
   deleteQuestionFromBank,
   exportBackupToDownloads,
   loadBlueprints,
+  loadCustomPresets,
   loadQuestionBank,
   loadSchools,
   loadVault,
   restoreBackupFromJSON,
   saveBlueprints,
+  saveCustomPresets,
   saveMultiplePapersToVault,
   savePaperToVault,
   saveQuestionToBank,
@@ -40,6 +42,7 @@ import {
 import {
   BankQuestion,
   BlueprintTemplate,
+  BoardPreset,
   ExamPaper,
   PromptConfig,
   QuestionItem,
@@ -55,6 +58,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<Tab>('setup');
   const [schools, setSchools] = useState<SchoolPreset[]>(() => loadSchools());
   const [blueprints, setBlueprints] = useState<BlueprintTemplate[]>(() => loadBlueprints());
+  const [customPresets, setCustomPresets] = useState<BoardPreset[]>(() => loadCustomPresets());
   const [vault, setVault] = useState<ExamPaper[]>(() => loadVault());
   const [questionBank, setQuestionBank] = useState<BankQuestion[]>(() => loadQuestionBank());
 
@@ -215,6 +219,11 @@ export default function App() {
     saveBlueprints(next);
   };
 
+  const handleUpdateCustomPresets = (next: BoardPreset[]) => {
+    setCustomPresets(next);
+    saveCustomPresets(next);
+  };
+
   const generatedPrompt = useMemo(
     () => buildAIPrompt(paper.meta, promptConfig),
     [paper.meta, promptConfig]
@@ -335,7 +344,7 @@ export default function App() {
 
   const handleBackupVault = async () => {
     try {
-      const res = await exportBackupToDownloads(schools, vault, questionBank, blueprints);
+      const res = await exportBackupToDownloads(schools, vault, questionBank, blueprints, customPresets);
       showToast(`Backup saved: ${res.savedPath}`);
     } catch (err: any) {
       showToast(`Backup failed: ${err?.message || 'Try again'}`);
@@ -352,6 +361,7 @@ export default function App() {
     if (res.vault) setVault(res.vault);
     if (res.questionBank) setQuestionBank(res.questionBank);
     if (res.blueprints) setBlueprints(res.blueprints);
+    if (res.customPresets) setCustomPresets(res.customPresets);
     showToast(
       `Restored ${res.vault?.length || 0} paper(s) & ${res.questionBank?.length || 0} banked Q(s)!`
     );
@@ -408,8 +418,8 @@ export default function App() {
               <h1 className="text-sm font-extrabold tracking-tight text-slate-900 leading-tight">
                 AltumPaper
               </h1>
-              <p className="text-[10px] font-bold text-slate-500 truncate">
-                a product of Altumcore Corp.
+              <p className="text-[9px] font-extrabold uppercase tracking-[0.16em] text-slate-400 truncate">
+                Altumcore Corp.
               </p>
             </div>
           </button>
@@ -490,17 +500,18 @@ export default function App() {
               onBatchSaveSets={handleBatchSaveSets}
               onToast={showToast}
             />
-            <div className="no-print -mt-36 pb-28 text-center">
+            <div className="no-print -mt-36 pb-28 flex flex-col items-center gap-1.5 text-center">
+              <div className="w-24 h-px bg-gradient-to-r from-transparent via-slate-300/80 to-transparent" />
               <button
                 type="button"
                 onClick={() => setShowAboutModal(true)}
-                className="inline-flex flex-col items-center gap-0.5 opacity-75 hover:opacity-100"
+                className="btn-bouncy inline-flex flex-col items-center gap-1"
               >
-                <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-slate-600">
-                  made by karan with love
-                  <Heart className="w-3 h-3 text-rose-500 fill-rose-500" />
+                <span className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-white/75 backdrop-blur-md border border-white shadow-sm text-[10.5px] font-bold text-slate-700">
+                  made by <span className="font-extrabold text-slate-900">karan</span> with love
+                  <Heart className="w-2.5 h-2.5 text-rose-500 fill-rose-500" />
                 </span>
-                <span className="text-[10px] font-bold text-slate-400">
+                <span className="text-[9px] font-extrabold uppercase tracking-[0.22em] text-slate-400">
                   a product of Altumcore Corp.
                 </span>
               </button>

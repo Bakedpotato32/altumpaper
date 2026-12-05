@@ -1,4 +1,4 @@
-name: Build & Release AltumPaper APK
+name: Build & Release Signed AltumPaper APK
 
 on:
   push:
@@ -36,21 +36,39 @@ jobs:
       - name: Build web assets
         run: npm run build
 
-      - name: Add Android platform, patch NativePrint & generate custom icons/splash
+      - name: Add Android platform, decode keystore & generate brand assets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
           npx cap add android
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > android/app/release.keystore
+            echo "signed=true" >> $GITHUB_OUTPUT
+          else
+            echo "signed=false" >> $GITHUB_OUTPUT
+          fi
           node scripts/patch-android-print.mjs
           npm install --no-save @capacitor/assets sharp
           node scripts/render-brand-assets.mjs
           npx capacitor-assets generate --android --iconBackgroundColor '#f4f9ff' --splashBackgroundColor '#f4f9ff'
           npx cap sync android
+        id: signcheck
 
-      - name: Build Debug APK
+      - name: Build Signed Release APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk ../AltumPaper-v${{ steps.pkg.outputs.version }}.apk
+          if [ "${{ steps.signcheck.outputs.signed }}" = "true" ]; then
+            ./gradlew assembleRelease
+            cp app/build/outputs/apk/release/app-release.apk ../AltumPaper-v${{ steps.pkg.outputs.version }}.apk
+          else
+            ./gradlew assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk ../AltumPaper-v${{ steps.pkg.outputs.version }}.apk
+          fi
 
       - name: Upload AltumPaper APK Artifact
         uses: actions/upload-artifact@v4
@@ -64,6 +82,10 @@ jobs:
           tag_name: v${{ steps.pkg.outputs.version }}
           name: AltumPaper v${{ steps.pkg.outputs.version }}
           body: |
-            Automated build of **AltumPaper v${{ steps.pkg.outputs.version }}** — made by karan with love (a product of Altumcore Corp.).
+            - Permanent Release Signing (seamless in-app updates, no debug warnings)
+            - Live APK download progress bar (MB & %) + Save APK to Downloads
+            - Custom Named Exam Presets with tap-to-unselect & layout linking
+            - 1-Tap Class & Subject chips + Quick Add Q button in A4 Studio
+            - Sleek Altumcore / Karan branding, subtle haptics & oversized-block pre-flight check
           files: AltumPaper-v${{ steps.pkg.outputs.version }}.apk
           make_latest: true

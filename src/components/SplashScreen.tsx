@@ -34,12 +34,12 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onDone }) => {
           />
         </div>
 
-        <div className="relative mt-5 text-center">
+        <div className="relative mt-5 text-center space-y-1">
           <h1 className="text-2xl font-extrabold tracking-tight bg-gradient-to-r from-slate-900 via-sky-800 to-emerald-700 bg-clip-text text-transparent">
             AltumPaper
           </h1>
-          <p className="text-xs font-bold text-slate-500 mt-0.5 tracking-wide">
-            a product of Altumcore Corp.
+          <p className="text-[10px] font-extrabold uppercase tracking-[0.24em] text-slate-400">
+            Altumcore Corp.
           </p>
         </div>
 
@@ -48,13 +48,15 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onDone }) => {
         </div>
       </div>
 
-      {/* Bottom Splash Signature */}
-      <div className="absolute bottom-10 flex flex-col items-center gap-0.5 text-center">
-        <div className="inline-flex items-center gap-1 text-xs font-extrabold text-slate-700">
-          <span>made by karan with love</span>
-          <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-500" />
+      {/* Sleek Bottom Signature */}
+      <div className="absolute bottom-10 flex flex-col items-center gap-1.5 text-center">
+        <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-white/75 backdrop-blur-md border border-white shadow-sm">
+          <span className="text-[11px] font-bold text-slate-700">
+            made by <span className="font-extrabold text-slate-900">karan</span> with love
+          </span>
+          <Heart className="w-3 h-3 text-rose-500 fill-rose-500" />
         </div>
-        <div className="text-[10px] font-bold text-slate-400">
+        <div className="text-[9px] font-extrabold uppercase tracking-[0.22em] text-slate-400">
           a product of Altumcore Corp.
         </div>
       </div>

@@ -25,11 +25,14 @@ import {
   BlueprintRow,
   BlueprintTemplate,
   BoardPreset,
+  HeaderStyle,
   Language,
+  LayoutSettings,
   PaperMeta,
   PromptConfig,
   QuestionType,
   SchoolPreset,
+  WorksheetLineStyle,
 } from '../lib/types';
 
 interface SetupScreenProps {
@@ -37,10 +40,14 @@ interface SetupScreenProps {
   onUpdateSchools: (schools: SchoolPreset[]) => void;
   meta: PaperMeta;
   onChangeMeta: (meta: PaperMeta) => void;
+  layout: LayoutSettings;
+  onChangeLayout: (patch: Partial<LayoutSettings>) => void;
   promptConfig: PromptConfig;
   onChangePromptConfig: (cfg: PromptConfig) => void;
   blueprints: BlueprintTemplate[];
   onUpdateBlueprints: (templates: BlueprintTemplate[]) => void;
+  customPresets: BoardPreset[];
+  onUpdateCustomPresets: (presets: BoardPreset[]) => void;
   onSheetToggle?: (open: boolean) => void;
   onOpenPrompt: () => void;
   onOpenImport: () => void;
@@ -58,15 +65,50 @@ const QTYPE_OPTIONS: { value: QuestionType; label: string }[] = [
   { value: 'passage', label: 'Passage / Case Study' },
 ];
 
+const CLASS_CHIPS = [
+  'LKG',
+  'UKG',
+  'Class 1',
+  'Class 2',
+  'Class 3',
+  'Class 4',
+  'Class 5',
+  'Class 6',
+  'Class 7',
+  'Class 8',
+  'Class 9',
+  'Class 10',
+  'Class 11',
+  'Class 12',
+];
+
+const SUBJECT_CHIPS = [
+  'Science',
+  'Maths',
+  'IT 402',
+  'English',
+  'Hindi',
+  'SST',
+  'Biology',
+  'Physics',
+  'Chemistry',
+  'Computer',
+  'GK',
+];
+
 export const SetupScreen: React.FC<SetupScreenProps> = ({
   schools,
   onUpdateSchools,
   meta,
   onChangeMeta,
+  layout,
+  onChangeLayout,
   promptConfig,
   onChangePromptConfig,
   blueprints,
   onUpdateBlueprints,
+  customPresets,
+  onUpdateCustomPresets,
   onSheetToggle,
   onOpenPrompt,
   onOpenImport,
@@ -74,19 +116,43 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
 }) => {
   const [showHeaderSheet, setShowHeaderSheet] = useState(false);
   const [showAddSchool, setShowAddSchool] = useState(false);
+  const [showNewPresetSheet, setShowNewPresetSheet] = useState(false);
+
+  // Explicit active preset state so tapping again cleanly unselects it
+  const [activePresetId, setActivePresetId] = useState<string | null>(null);
+
   const [newSchoolName, setNewSchoolName] = useState('');
   const [newSchoolAddr, setNewSchoolAddr] = useState('');
   const [newSchoolTag, setNewSchoolTag] = useState('');
   const [newSchoolLang, setNewSchoolLang] = useState<Language>('en');
 
+  // Custom Preset form state
+  const [presetName, setPresetName] = useState('');
+  const [presetMarks, setPresetMarks] = useState(meta.maxMarks);
+  const [presetTime, setPresetTime] = useState(meta.time);
+  const [presetReadingNote, setPresetReadingNote] = useState(Boolean(meta.readingTimeNote));
+  const [presetHeaderStyle, setPresetHeaderStyle] = useState<HeaderStyle>(
+    layout.headerStyle || 'classic'
+  );
+  const [presetWorksheetMode, setPresetWorksheetMode] = useState<
+    'off' | 'single' | 'fourLine'
+  >(
+    layout.worksheetMode
+      ? layout.worksheetLineStyle === 'fourLine'
+        ? 'fourLine'
+        : 'single'
+      : 'off'
+  );
+
   const [showSaveBp, setShowSaveBp] = useState(false);
   const [newBpName, setNewBpName] = useState('');
 
   const isVerbatim = promptConfig.verbatimBookOnly !== false;
+  const allPresets = [...BOARD_PRESETS_2026, ...customPresets];
 
   useEffect(() => {
-    onSheetToggle?.(showHeaderSheet || showAddSchool);
-  }, [showHeaderSheet, showAddSchool, onSheetToggle]);
+    onSheetToggle?.(showHeaderSheet || showAddSchool || showNewPresetSheet);
+  }, [showHeaderSheet, showAddSchool, showNewPresetSheet, onSheetToggle]);
 
   const blueprintTotal = promptConfig.blueprint.reduce(
     (sum, r) => sum + Math.max(0, r.count) * Math.max(0, r.marksEach),
@@ -108,22 +174,93 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
     });
   };
 
-  const applyBoardPreset = (preset: BoardPreset) => {
+  const toggleBoardPreset = (preset: BoardPreset) => {
+    // Tap again to cleanly unselect the preset
+    if (activePresetId === preset.id) {
+      setActivePresetId(null);
+      return;
+    }
+
+    setActivePresetId(preset.id);
     const clonedRows = preset.rows.map((r, i) => ({
       ...r,
       id: `bp-${Date.now()}-${i}`,
     }));
+
     onChangeMeta({
       ...meta,
       maxMarks: preset.maxMarks,
       time: preset.time,
       readingTimeNote: preset.readingTimeNote,
     });
+
+    if (preset.headerStyle || typeof preset.worksheetMode === 'boolean') {
+      const layoutPatch: Partial<LayoutSettings> = {};
+      if (preset.headerStyle) layoutPatch.headerStyle = preset.headerStyle;
+      if (typeof preset.worksheetMode === 'boolean') {
+        layoutPatch.worksheetMode = preset.worksheetMode;
+        if (preset.worksheetLineStyle) {
+          layoutPatch.worksheetLineStyle = preset.worksheetLineStyle;
+        }
+      }
+      onChangeLayout(layoutPatch);
+    }
+
     onChangePromptConfig({
       ...promptConfig,
       mode: 'textbook',
       blueprint: clonedRows,
     });
+  };
+
+  const openCreatePresetSheet = () => {
+    setPresetName('');
+    setPresetMarks(blueprintTotal > 0 ? blueprintTotal : meta.maxMarks);
+    setPresetTime(meta.time);
+    setPresetReadingNote(Boolean(meta.readingTimeNote));
+    setPresetHeaderStyle(layout.headerStyle || 'classic');
+    setPresetWorksheetMode(
+      layout.worksheetMode
+        ? layout.worksheetLineStyle === 'fourLine'
+          ? 'fourLine'
+          : 'single'
+        : 'off'
+    );
+    setShowNewPresetSheet(true);
+  };
+
+  const handleSaveCustomPreset = () => {
+    if (!presetName.trim()) return;
+    const wsTag =
+      presetWorksheetMode === 'fourLine'
+        ? ' • 4-Line'
+        : presetWorksheetMode === 'single'
+        ? ' • Lines'
+        : '';
+    const newPreset: BoardPreset = {
+      id: 'custom-' + Date.now(),
+      label: presetName.trim(),
+      badge: `${presetMarks}m • ${presetTime}${wsTag}`,
+      maxMarks: presetMarks,
+      time: presetTime.trim() || '1 Hr',
+      readingTimeNote: presetReadingNote,
+      isCustom: true,
+      headerStyle: presetHeaderStyle,
+      worksheetMode: presetWorksheetMode !== 'off',
+      worksheetLineStyle:
+        presetWorksheetMode === 'fourLine' ? 'fourLine' : 'single',
+      rows: JSON.parse(JSON.stringify(promptConfig.blueprint)),
+    };
+    const updated = [...customPresets, newPreset];
+    onUpdateCustomPresets(updated);
+    setActivePresetId(newPreset.id);
+    setShowNewPresetSheet(false);
+  };
+
+  const handleDeleteCustomPreset = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    onUpdateCustomPresets(customPresets.filter((p) => p.id !== id));
+    if (activePresetId === id) setActivePresetId(null);
   };
 
   const handleAddSchool = () => {
@@ -181,6 +318,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
   };
 
   const updateBlueprintRow = (id: string, patch: Partial<BlueprintRow>) => {
+    setActivePresetId(null);
     const next = promptConfig.blueprint.map((row) =>
       row.id === id ? { ...row, ...patch } : row
     );
@@ -188,6 +326,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
   };
 
   const addBlueprintRow = () => {
+    setActivePresetId(null);
     const next: BlueprintRow = {
       id: 'bp-' + Date.now(),
       type: 'short',
@@ -202,6 +341,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
   };
 
   const removeBlueprintRow = (id: string) => {
+    setActivePresetId(null);
     onChangePromptConfig({
       ...promptConfig,
       blueprint: promptConfig.blueprint.filter((r) => r.id !== id),
@@ -209,6 +349,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
   };
 
   const applyBlueprintTemplate = (tpl: BlueprintTemplate) => {
+    setActivePresetId(null);
     const clonedRows = tpl.rows.map((r, i) => ({
       ...r,
       id: `bp-${Date.now()}-${i}`,
@@ -332,46 +473,78 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
         </div>
       </section>
 
-      {/* 3. 1-Tap 2026–27 Board Pattern Quick Strip */}
+      {/* 3. Toggleable Board & Custom Exam Presets */}
       <section className="liquid-surface rounded-[26px] p-3.5 space-y-2.5">
-        <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-xl bg-gradient-to-br from-amber-400 to-pink-500 text-white flex items-center justify-center shadow-sm">
-            <Award className="w-3.5 h-3.5" />
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-7 h-7 rounded-xl bg-gradient-to-br from-amber-400 to-pink-500 text-white flex items-center justify-center shadow-sm shrink-0">
+              <Award className="w-3.5 h-3.5" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-xs font-extrabold text-slate-900 truncate">
+                Exam Presets (Tap to Toggle)
+              </h3>
+              <p className="text-[10px] text-slate-500 truncate">
+                {activePresetId
+                  ? 'Tap active preset again to unselect'
+                  : 'Apply board rules or create your own'}
+              </p>
+            </div>
           </div>
-          <div>
-            <h3 className="text-xs font-extrabold text-slate-900">
-              2026–27 Board Patterns (1-Tap)
-            </h3>
-            <p className="text-[10px] text-slate-500">
-              Auto-sets Marks, Time, 15m Reading Note &amp; Blueprint
-            </p>
-          </div>
+
+          <button
+            type="button"
+            onClick={openCreatePresetSheet}
+            className="btn-bouncy shrink-0 px-2.5 py-1.5 rounded-full bg-slate-900 text-white text-[11px] font-extrabold flex items-center gap-1 shadow-sm"
+          >
+            <Plus className="w-3.5 h-3.5" /> New
+          </button>
         </div>
 
         <div className="grid grid-cols-2 gap-2">
-          {BOARD_PRESETS_2026.map((preset) => {
-            const isMatched =
-              meta.maxMarks === preset.maxMarks && meta.time === preset.time;
+          {allPresets.map((preset) => {
+            const isSelected = activePresetId === preset.id;
             return (
-              <button
+              <div
                 key={preset.id}
-                type="button"
-                onClick={() => applyBoardPreset(preset)}
-                className={`btn-bouncy p-2.5 rounded-2xl text-left border transition-all ${
-                  isMatched
-                    ? 'bg-slate-900 text-white border-slate-900 shadow-md'
+                onClick={() => toggleBoardPreset(preset)}
+                className={`btn-bouncy relative cursor-pointer p-2.5 rounded-2xl text-left border transition-all ${
+                  isSelected
+                    ? 'bg-slate-900 text-white border-slate-900 shadow-md ring-2 ring-emerald-400/70'
+                    : preset.isCustom
+                    ? 'bg-emerald-50/70 text-slate-800 border-emerald-200/80'
                     : 'bg-white/85 text-slate-800 border-slate-200/80'
                 }`}
               >
-                <div className="text-xs font-extrabold">{preset.label}</div>
+                <div className="flex items-start justify-between gap-1">
+                  <div className="text-xs font-extrabold leading-tight truncate">
+                    {preset.label}
+                  </div>
+                  {preset.isCustom ? (
+                    <button
+                      type="button"
+                      onClick={(e) => handleDeleteCustomPreset(preset.id, e)}
+                      className={`p-0.5 rounded-full shrink-0 ${
+                        isSelected
+                          ? 'text-white/70 hover:text-rose-300'
+                          : 'text-slate-400 hover:text-rose-500'
+                      }`}
+                      title="Delete custom preset"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  ) : (
+                    isSelected && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  )}
+                </div>
                 <div
-                  className={`text-[10px] mt-0.5 ${
-                    isMatched ? 'text-white/75' : 'text-slate-500'
+                  className={`text-[10px] mt-0.5 truncate ${
+                    isSelected ? 'text-white/75' : 'text-slate-500'
                   }`}
                 >
                   {preset.badge}
                 </div>
-              </button>
+              </div>
             );
           })}
         </div>
@@ -743,7 +916,164 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
         </div>
       </div>
 
-      {/* iOS Bottom Sheet: Edit Paper Header Details */}
+      {/* ===== iOS Bottom Sheet: Create Custom Named Preset ===== */}
+      {showNewPresetSheet && (
+        <div
+          onClick={() => setShowNewPresetSheet(false)}
+          className="fixed inset-0 z-[60] bg-slate-900/35 backdrop-blur-md flex items-end sm:items-center justify-center p-2 sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="glass-sheet w-full max-w-md rounded-[32px] p-4 space-y-3.5 max-h-[88vh] overflow-y-auto animate-sheet-up"
+          >
+            <div className="w-10 h-1.5 rounded-full bg-slate-300/80 mx-auto" />
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-9 h-9 rounded-2xl bg-gradient-to-br from-emerald-500 to-sky-500 text-white flex items-center justify-center">
+                  <Award className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-slate-900">New Custom Preset</h3>
+                  <p className="text-[11px] text-slate-500">
+                    Saves current blueprint + layout rules for 1-tap reuse
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowNewPresetSheet(false)}
+                className="w-8 h-8 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-slate-500 ml-1">Preset Name</label>
+              <input
+                type="text"
+                placeholder="e.g. Winner's UT-1 (20m) or LKG Worksheet"
+                value={presetName}
+                onChange={(e) => setPresetName(e.target.value)}
+                className="glass-input w-full rounded-2xl px-3.5 py-2.5 text-sm font-bold mt-0.5"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="text-xs font-bold text-slate-500 ml-1">Max Marks</label>
+                <input
+                  type="number"
+                  value={presetMarks}
+                  onChange={(e) => setPresetMarks(Number(e.target.value) || 0)}
+                  className="glass-input w-full rounded-2xl px-3 py-2.5 text-xs font-extrabold text-emerald-700 mt-0.5"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-bold text-slate-500 ml-1">Duration / Time</label>
+                <input
+                  type="text"
+                  value={presetTime}
+                  onChange={(e) => setPresetTime(e.target.value)}
+                  placeholder="e.g. 1 Hr / 3 Hrs 15 Min"
+                  className="glass-input w-full rounded-2xl px-3 py-2.5 text-xs font-bold mt-0.5"
+                />
+              </div>
+            </div>
+
+            {/* Linked Header Style */}
+            <div className="space-y-1.5">
+              <span className="text-xs font-bold text-slate-500 ml-1">Header Template</span>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { id: 'classic', label: 'Classic' },
+                    { id: 'cbse', label: 'CBSE Box' },
+                    { id: 'compact', label: 'Compact' },
+                  ] as { id: HeaderStyle; label: string }[]
+                ).map((h) => (
+                  <button
+                    key={h.id}
+                    type="button"
+                    onClick={() => setPresetHeaderStyle(h.id)}
+                    className={`btn-bouncy py-2 rounded-xl text-xs font-bold border ${
+                      presetHeaderStyle === h.id
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-white text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {h.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Linked Primary Worksheet Mode */}
+            <div className="space-y-1.5">
+              <span className="text-xs font-bold text-slate-500 ml-1">
+                Worksheet Writing Lines (LKG–Class 2)
+              </span>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { id: 'off', label: 'Off' },
+                    { id: 'single', label: 'Single Ruled' },
+                    { id: 'fourLine', label: '4-Line' },
+                  ] as const
+                ).map((ws) => (
+                  <button
+                    key={ws.id}
+                    type="button"
+                    onClick={() => setPresetWorksheetMode(ws.id)}
+                    className={`btn-bouncy py-2 rounded-xl text-xs font-bold border ${
+                      presetWorksheetMode === ws.id
+                        ? 'bg-emerald-500 text-white border-emerald-500'
+                        : 'bg-white text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {ws.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setPresetReadingNote(!presetReadingNote)}
+              className="btn-bouncy w-full flex items-center justify-between p-3 rounded-2xl bg-amber-50/80 border border-amber-200/80 text-left"
+            >
+              <div>
+                <div className="text-xs font-extrabold text-slate-800">
+                  Include 15-Min Reading Note
+                </div>
+                <div className="text-[10px] text-slate-600">Board exam reading time notice</div>
+              </div>
+              <div
+                className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
+                  presetReadingNote ? 'bg-amber-500' : 'bg-slate-300'
+                }`}
+              >
+                <div
+                  className={`w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${
+                    presetReadingNote ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </div>
+            </button>
+
+            <button
+              type="button"
+              disabled={!presetName.trim()}
+              onClick={handleSaveCustomPreset}
+              className="btn-bouncy w-full py-3.5 rounded-2xl bg-slate-900 disabled:opacity-40 text-white text-sm font-extrabold shadow-md flex items-center justify-center gap-1.5"
+            >
+              <Check className="w-4 h-4" /> Save Custom Preset
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ===== iOS Bottom Sheet: Edit Paper Header Details (with 1-Tap Class & Subject Chips) ===== */}
       {showHeaderSheet && (
         <div
           onClick={() => setShowHeaderSheet(false)}
@@ -863,24 +1193,57 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="text-xs font-bold text-slate-500 ml-1">Class</label>
-                  <input
-                    type="text"
-                    value={meta.className}
-                    onChange={(e) => onChangeMeta({ ...meta, className: e.target.value })}
-                    className="glass-input w-full rounded-2xl px-3 py-2.5 text-xs font-bold mt-0.5"
-                  />
+              {/* Class with 1-Tap Chips */}
+              <div>
+                <label className="text-xs font-bold text-slate-500 ml-1">Class</label>
+                <input
+                  type="text"
+                  value={meta.className}
+                  onChange={(e) => onChangeMeta({ ...meta, className: e.target.value })}
+                  className="glass-input w-full rounded-2xl px-3.5 py-2.5 text-xs font-bold mt-0.5"
+                />
+                <div className="flex gap-1.5 overflow-x-auto mt-1.5 pb-0.5">
+                  {CLASS_CHIPS.map((cls) => (
+                    <button
+                      key={cls}
+                      type="button"
+                      onClick={() => onChangeMeta({ ...meta, className: cls })}
+                      className={`btn-bouncy shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                        meta.className === cls
+                          ? 'bg-emerald-500 text-white border-emerald-500'
+                          : 'bg-white text-slate-600 border-slate-200'
+                      }`}
+                    >
+                      {cls}
+                    </button>
+                  ))}
                 </div>
-                <div>
-                  <label className="text-xs font-bold text-slate-500 ml-1">Subject</label>
-                  <input
-                    type="text"
-                    value={meta.subject}
-                    onChange={(e) => onChangeMeta({ ...meta, subject: e.target.value })}
-                    className="glass-input w-full rounded-2xl px-3 py-2.5 text-xs font-bold mt-0.5"
-                  />
+              </div>
+
+              {/* Subject with 1-Tap Chips */}
+              <div>
+                <label className="text-xs font-bold text-slate-500 ml-1">Subject</label>
+                <input
+                  type="text"
+                  value={meta.subject}
+                  onChange={(e) => onChangeMeta({ ...meta, subject: e.target.value })}
+                  className="glass-input w-full rounded-2xl px-3.5 py-2.5 text-xs font-bold mt-0.5"
+                />
+                <div className="flex gap-1.5 overflow-x-auto mt-1.5 pb-0.5">
+                  {SUBJECT_CHIPS.map((sub) => (
+                    <button
+                      key={sub}
+                      type="button"
+                      onClick={() => onChangeMeta({ ...meta, subject: sub })}
+                      className={`btn-bouncy shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                        meta.subject === sub
+                          ? 'bg-pink-500 text-white border-pink-500'
+                          : 'bg-white text-slate-600 border-slate-200'
+                      }`}
+                    >
+                      {sub}
+                    </button>
+                  ))}
                 </div>
               </div>
 
@@ -917,7 +1280,6 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                 </div>
               </div>
 
-              {/* 15-Minute Board Reading Time Note Toggle */}
               <button
                 type="button"
                 onClick={() =>
@@ -997,7 +1359,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
         </div>
       )}
 
-      {/* iOS Bottom Sheet: Add School Preset */}
+      {/* ===== iOS Bottom Sheet: Add School Preset ===== */}
       {showAddSchool && (
         <div
           onClick={() => setShowAddSchool(false)}
