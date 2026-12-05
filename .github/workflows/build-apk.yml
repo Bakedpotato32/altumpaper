@@ -1,9 +1,12 @@
-name: Build AltumPaper Android APK
+name: Build & Release AltumPaper APK
 
 on:
   push:
     branches: [ main, master ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-android:
@@ -22,6 +25,10 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
+
+      - name: Read app version from package.json
+        id: pkg
+        run: echo "version=$(node -p "require('./package.json').version")" >> $GITHUB_OUTPUT
 
       - name: Install dependencies
         run: npm install
@@ -43,9 +50,20 @@ jobs:
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk ../AltumPaper-v${{ steps.pkg.outputs.version }}.apk
 
-      - name: Upload AltumPaper APK
+      - name: Upload AltumPaper APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: AltumPaper-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: AltumPaper-v${{ steps.pkg.outputs.version }}.apk
+
+      - name: Publish GitHub Release for In-App Self-Update
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.pkg.outputs.version }}
+          name: AltumPaper v${{ steps.pkg.outputs.version }}
+          body: |
+            Automated build of **AltumPaper v${{ steps.pkg.outputs.version }}** — made by karan with love (a product of Altumcore Corp.).
+          files: AltumPaper-v${{ steps.pkg.outputs.version }}.apk
+          make_latest: true

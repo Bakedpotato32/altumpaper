@@ -1,0 +1,83 @@
+import { Capacitor, registerPlugin } from '@capacitor/core';
+import pkg from '../../package.json';
+
+export const APP_VERSION = pkg.version || '4.1.0';
+export const GITHUB_REPO = 'Bakedpotato32/altumpaper';
+export const WHATSAPP_URL =
+  'https://wa.me/917054937918?text=Hi%20Karan!%20I%20am%20reaching%20out%20from%20AltumPaper.';
+
+interface NativePrintPlugin {
+  downloadAndInstallApk(options: { url: string }): Promise<{ started: boolean }>;
+}
+
+const NativePrint = registerPlugin<NativePrintPlugin>('NativePrint');
+
+export interface UpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  hasUpdate: boolean;
+  apkUrl: string | null;
+  releaseUrl: string;
+  notes: string;
+}
+
+function compareSemver(a: string, b: string): number {
+  const cleanA = a.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const cleanB = b.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const len = Math.max(cleanA.length, cleanB.length);
+  for (let i = 0; i < len; i++) {
+    const numA = cleanA[i] || 0;
+    const numB = cleanB[i] || 0;
+    if (numA > numB) return 1;
+    if (numA < numB) return -1;
+  }
+  return 0;
+}
+
+export async function checkForAppUpdate(): Promise<UpdateInfo> {
+  const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
+    headers: { Accept: 'application/vnd.github+json' },
+    cache: 'no-store',
+  });
+
+  if (!res.ok) {
+    throw new Error(
+      res.status === 404
+        ? 'No GitHub Release published yet (or repo is private).'
+        : `GitHub returned HTTP ${res.status}`
+    );
+  }
+
+  const data = await res.json();
+  const latestVersion = String(data.tag_name || data.name || APP_VERSION).replace(/^v/i, '');
+  const assets = Array.isArray(data.assets) ? data.assets : [];
+  const apkAsset = assets.find((a: any) =>
+    String(a?.name || '').toLowerCase().endsWith('.apk')
+  );
+
+  return {
+    currentVersion: APP_VERSION,
+    latestVersion,
+    hasUpdate: compareSemver(latestVersion, APP_VERSION) > 0,
+    apkUrl: apkAsset?.browser_download_url || null,
+    releaseUrl: String(data.html_url || `https://github.com/${GITHUB_REPO}/releases`),
+    notes: String(data.body || '').trim(),
+  };
+}
+
+export async function installAppUpdate(info: UpdateInfo): Promise<void> {
+  if (!info.apkUrl) {
+    window.open(info.releaseUrl, '_blank');
+    return;
+  }
+
+  if (Capacitor.isNativePlatform()) {
+    await NativePrint.downloadAndInstallApk({ url: info.apkUrl });
+  } else {
+    window.open(info.apkUrl, '_blank');
+  }
+}
+
+export function openWhatsAppChat(): void {
+  window.open(WHATSAPP_URL, '_blank', 'noopener,noreferrer');
+}

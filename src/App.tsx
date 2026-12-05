@@ -2,11 +2,15 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import {
+  Download,
   FileJson,
   FileText,
   FolderOpen,
+  Heart,
   Sliders,
 } from 'lucide-react';
+import { AboutUpdateModal } from './components/AboutUpdateModal';
+import { BrandFooter } from './components/BrandFooter';
 import { DiagramStudioModal } from './components/DiagramStudioModal';
 import { ImportModal } from './components/ImportModal';
 import { PreviewStudio } from './components/PreviewStudio';
@@ -42,6 +46,7 @@ import {
   QuestionSection,
   SchoolPreset,
 } from './lib/types';
+import { UpdateInfo, checkForAppUpdate } from './lib/updater';
 
 type Tab = 'setup' | 'studio' | 'vault';
 
@@ -71,6 +76,8 @@ export default function App() {
 
   const [showPromptModal, setShowPromptModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
+  const [showAboutModal, setShowAboutModal] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [setupSheetOpen, setSetupSheetOpen] = useState(false);
   const [studioSheetOpen, setStudioSheetOpen] = useState(false);
 
@@ -91,12 +98,24 @@ export default function App() {
   const anyModalOpen =
     showPromptModal ||
     showImportModal ||
+    showAboutModal ||
     setupSheetOpen ||
     studioSheetOpen ||
     Boolean(editingTarget) ||
     Boolean(diagramTarget);
 
   const showToast = (msg: string) => setToast(msg);
+
+  // Silent background check for GitHub Release updates on launch
+  useEffect(() => {
+    checkForAppUpdate()
+      .then((info) => {
+        setUpdateInfo(info);
+      })
+      .catch(() => {
+        // Offline or no release yet — fail silently
+      });
+  }, []);
 
   const updatePaper = (next: ExamPaper | ((prev: ExamPaper) => ExamPaper)) => {
     setPaper((prev) => {
@@ -148,6 +167,10 @@ export default function App() {
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
     const listenerPromise = CapApp.addListener('backButton', () => {
+      if (showAboutModal) {
+        setShowAboutModal(false);
+        return;
+      }
       if (diagramTarget) {
         setDiagramTarget(null);
         return;
@@ -180,7 +203,7 @@ export default function App() {
     return () => {
       listenerPromise.then((h) => h.remove());
     };
-  }, [diagramTarget, editingTarget, showImportModal, showPromptModal, activeTab]);
+  }, [showAboutModal, diagramTarget, editingTarget, showImportModal, showPromptModal, activeTab]);
 
   const handleUpdateSchools = (next: SchoolPreset[]) => {
     setSchools(next);
@@ -363,24 +386,33 @@ export default function App() {
     <div className="min-h-screen liquid-bg relative overflow-x-hidden">
       {showSplash && <SplashScreen onDone={() => setShowSplash(false)} />}
 
-      {/* Top Glass Header */}
+      {/* Top Glass Header (Tap Logo/Title for About, WhatsApp & Updates) */}
       <header className="no-print sticky top-0 z-20 px-3 pt-3 pb-2">
         <div className="max-w-2xl mx-auto glass-pill rounded-[24px] px-3.5 py-2 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <img
-              src="./favicon.svg"
-              alt="AltumPaper"
-              className="w-8 h-8 rounded-xl shadow-sm shrink-0"
-            />
+          <button
+            type="button"
+            onClick={() => setShowAboutModal(true)}
+            className="btn-bouncy flex items-center gap-2.5 min-w-0 text-left relative"
+          >
+            <div className="relative shrink-0">
+              <img
+                src="./favicon.svg"
+                alt="AltumPaper"
+                className="w-8 h-8 rounded-xl shadow-sm"
+              />
+              {updateInfo?.hasUpdate && (
+                <span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-rose-500 border-2 border-white" />
+              )}
+            </div>
             <div className="min-w-0">
               <h1 className="text-sm font-extrabold tracking-tight text-slate-900 leading-tight">
                 AltumPaper
               </h1>
-              <p className="text-[10px] font-semibold text-slate-500 truncate">
-                {paper.meta.className} • {paper.meta.subject}
+              <p className="text-[10px] font-bold text-slate-500 truncate">
+                a product of Altumcore Corp.
               </p>
             </div>
-          </div>
+          </button>
 
           <button
             type="button"
@@ -393,63 +425,115 @@ export default function App() {
         </div>
       </header>
 
+      {/* Auto-Update Banner (Appears automatically when a new GitHub Release is live) */}
+      {updateInfo?.hasUpdate && (
+        <div className="no-print max-w-2xl mx-auto px-3 pb-2">
+          <button
+            type="button"
+            onClick={() => setShowAboutModal(true)}
+            className="btn-bouncy w-full rounded-2xl bg-gradient-to-r from-emerald-500 to-sky-500 text-white px-4 py-2.5 text-xs font-extrabold flex items-center justify-between shadow-md"
+          >
+            <span className="flex items-center gap-2">
+              <Download className="w-4 h-4" />
+              AltumPaper v{updateInfo.latestVersion} is available!
+            </span>
+            <span className="px-2.5 py-0.5 rounded-full bg-white/20 text-[11px]">
+              Update
+            </span>
+          </button>
+        </div>
+      )}
+
       <main className="max-w-2xl mx-auto px-3 pt-1">
         {activeTab === 'setup' && (
-          <SetupScreen
-            schools={schools}
-            onUpdateSchools={handleUpdateSchools}
-            meta={paper.meta}
-            onChangeMeta={(meta) => updatePaper({ ...paper, meta })}
-            promptConfig={promptConfig}
-            onChangePromptConfig={setPromptConfig}
-            blueprints={blueprints}
-            onUpdateBlueprints={handleUpdateBlueprints}
-            onSheetToggle={setSetupSheetOpen}
-            onOpenPrompt={() => setShowPromptModal(true)}
-            onOpenImport={() => setShowImportModal(true)}
-            onOpenPreview={() => setActiveTab('studio')}
-          />
+          <>
+            <SetupScreen
+              schools={schools}
+              onUpdateSchools={handleUpdateSchools}
+              meta={paper.meta}
+              onChangeMeta={(meta) => updatePaper({ ...paper, meta })}
+              promptConfig={promptConfig}
+              onChangePromptConfig={setPromptConfig}
+              blueprints={blueprints}
+              onUpdateBlueprints={handleUpdateBlueprints}
+              onSheetToggle={setSetupSheetOpen}
+              onOpenPrompt={() => setShowPromptModal(true)}
+              onOpenImport={() => setShowImportModal(true)}
+              onOpenPreview={() => setActiveTab('studio')}
+            />
+            <div className="-mt-24 pb-28">
+              <BrandFooter
+                onOpenAbout={() => setShowAboutModal(true)}
+                hasUpdate={updateInfo?.hasUpdate}
+              />
+            </div>
+          </>
         )}
 
         {activeTab === 'studio' && (
-          <PreviewStudio
-            paper={paper}
-            onChangePaper={updatePaper}
-            onEditQuestion={(sectionId, question) =>
-              setEditingTarget({ sectionId, question })
-            }
-            onQuickDiagram={(sectionId, question) =>
-              setDiagramTarget({ sectionId, question, returnToEditor: false })
-            }
-            onSheetToggle={setStudioSheetOpen}
-            canUndo={past.length > 0}
-            canRedo={future.length > 0}
-            onUndo={handleUndo}
-            onRedo={handleRedo}
-            onSaveToBank={handleSaveToBank}
-            onBatchSaveSets={handleBatchSaveSets}
-            onToast={showToast}
-          />
+          <>
+            <PreviewStudio
+              paper={paper}
+              onChangePaper={updatePaper}
+              onEditQuestion={(sectionId, question) =>
+                setEditingTarget({ sectionId, question })
+              }
+              onQuickDiagram={(sectionId, question) =>
+                setDiagramTarget({ sectionId, question, returnToEditor: false })
+              }
+              onSheetToggle={setStudioSheetOpen}
+              canUndo={past.length > 0}
+              canRedo={future.length > 0}
+              onUndo={handleUndo}
+              onRedo={handleRedo}
+              onSaveToBank={handleSaveToBank}
+              onBatchSaveSets={handleBatchSaveSets}
+              onToast={showToast}
+            />
+            <div className="no-print -mt-36 pb-28 text-center">
+              <button
+                type="button"
+                onClick={() => setShowAboutModal(true)}
+                className="inline-flex flex-col items-center gap-0.5 opacity-75 hover:opacity-100"
+              >
+                <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-slate-600">
+                  made by karan with love
+                  <Heart className="w-3 h-3 text-rose-500 fill-rose-500" />
+                </span>
+                <span className="text-[10px] font-bold text-slate-400">
+                  a product of Altumcore Corp.
+                </span>
+              </button>
+            </div>
+          </>
         )}
 
         {activeTab === 'vault' && (
-          <VaultScreen
-            papers={vault}
-            questionBank={questionBank}
-            currentPaperId={paper.id}
-            onOpenPaper={(p) => {
-              loadPaperClean(p);
-              setActiveTab('studio');
-              showToast(`Opened ${p.meta.subject} (${p.meta.className})`);
-            }}
-            onDuplicatePaper={handleDuplicatePaper}
-            onDeletePaper={handleDeleteVaultPaper}
-            onCreateNew={handleCreateNewPaper}
-            onInsertBankQuestion={handleInsertBankQuestion}
-            onDeleteBankQuestion={handleDeleteBankQuestion}
-            onBackupVault={handleBackupVault}
-            onRestoreVault={handleRestoreVault}
-          />
+          <>
+            <VaultScreen
+              papers={vault}
+              questionBank={questionBank}
+              currentPaperId={paper.id}
+              onOpenPaper={(p) => {
+                loadPaperClean(p);
+                setActiveTab('studio');
+                showToast(`Opened ${p.meta.subject} (${p.meta.className})`);
+              }}
+              onDuplicatePaper={handleDuplicatePaper}
+              onDeletePaper={handleDeleteVaultPaper}
+              onCreateNew={handleCreateNewPaper}
+              onInsertBankQuestion={handleInsertBankQuestion}
+              onDeleteBankQuestion={handleDeleteBankQuestion}
+              onBackupVault={handleBackupVault}
+              onRestoreVault={handleRestoreVault}
+            />
+            <div className="-mt-24 pb-28">
+              <BrandFooter
+                onOpenAbout={() => setShowAboutModal(true)}
+                hasUpdate={updateInfo?.hasUpdate}
+              />
+            </div>
+          </>
         )}
       </main>
 
@@ -489,6 +573,14 @@ export default function App() {
       </nav>
 
       {/* Modals */}
+      <AboutUpdateModal
+        isOpen={showAboutModal}
+        updateInfo={updateInfo}
+        onUpdateInfo={setUpdateInfo}
+        onClose={() => setShowAboutModal(false)}
+        onToast={showToast}
+      />
+
       <PromptBridgeModal
         isOpen={showPromptModal}
         onClose={() => setShowPromptModal(false)}
