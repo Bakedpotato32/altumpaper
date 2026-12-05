@@ -1,6 +1,7 @@
 import {
   BlueprintRow,
   BlueprintTemplate,
+  BoardPreset,
   ExamPaper,
   LayoutSettings,
   PaperMeta,
@@ -28,8 +29,8 @@ export const EXAM_PRESETS = [
   'Unit Test - 1',
   'Unit Test - 2',
   'Half-Yearly Examination',
-  'Annual Examination',
   'Pre-Board Examination',
+  'Annual Examination',
   'Weekly Class Test',
 ];
 
@@ -44,6 +45,11 @@ export const INSTRUCTION_PRESETS = {
   ],
 };
 
+export const READING_TIME_NOTES = {
+  en: 'Note: First 15 minutes are allotted for the candidates to read the question paper.',
+  hi: 'नोट: प्रारम्भ के 15 मिनट परीक्षार्थियों को प्रश्नपत्र पढ़ने के लिए निर्धारित हैं।',
+};
+
 export const ASSERTION_OPTIONS_EN = [
   'Both A and R are true, and R is the correct explanation of A.',
   'Both A and R are true, but R is not the correct explanation of A.',
@@ -56,6 +62,67 @@ export const ASSERTION_OPTIONS_HI = [
   'कथन (A) और कारण (R) दोनों सत्य हैं, लेकिन (R), (A) की सही व्याख्या नहीं है।',
   'कथन (A) सत्य है, लेकिन कारण (R) असत्य है।',
   'कथन (A) असत्य है, लेकिन कारण (R) सत्य है।',
+];
+
+export const BOARD_PRESETS_2026: BoardPreset[] = [
+  {
+    id: 'board-up70',
+    label: 'UP Board 70m',
+    badge: '20 OMR + 50m • 3h 15m',
+    maxMarks: 70,
+    time: '3 Hrs 15 Min',
+    readingTimeNote: true,
+    rows: [
+      { id: 'up-1', type: 'mcq', label: 'Part A — OMR MCQs', count: 20, marksEach: 1 },
+      { id: 'up-2', type: 'short', label: 'Part B — Short Answer (4m)', count: 5, marksEach: 4 },
+      { id: 'up-3', type: 'long', label: 'Part B — Long Answer (6m)', count: 5, marksEach: 6 },
+    ],
+  },
+  {
+    id: 'board-cbse80',
+    label: 'CBSE 80m',
+    badge: 'Sec A–E • Competency',
+    maxMarks: 80,
+    time: '3 Hrs 15 Min',
+    readingTimeNote: true,
+    rows: [
+      { id: 'c80-1', type: 'mcq', label: 'Sec A — MCQs', count: 16, marksEach: 1 },
+      { id: 'c80-2', type: 'assertion', label: 'Sec A — Assertion–Reason', count: 4, marksEach: 1 },
+      { id: 'c80-3', type: 'short', label: 'Sec B — Very Short (2m)', count: 5, marksEach: 2 },
+      { id: 'c80-4', type: 'short', label: 'Sec C — Short Answer (3m)', count: 6, marksEach: 3 },
+      { id: 'c80-5', type: 'long', label: 'Sec D — Long Answer (5m)', count: 4, marksEach: 5 },
+      { id: 'c80-6', type: 'passage', label: 'Sec E — Case Study (4m)', count: 3, marksEach: 4 },
+    ],
+  },
+  {
+    id: 'board-cbse70',
+    label: 'CBSE 70m PCB',
+    badge: 'Class 12 Bio/Phy/Chem',
+    maxMarks: 70,
+    time: '3 Hrs 15 Min',
+    readingTimeNote: true,
+    rows: [
+      { id: 'c70-1', type: 'mcq', label: 'Sec A — MCQs', count: 12, marksEach: 1 },
+      { id: 'c70-2', type: 'assertion', label: 'Sec A — Assertion–Reason', count: 4, marksEach: 1 },
+      { id: 'c70-3', type: 'short', label: 'Sec B — Short (2m)', count: 5, marksEach: 2 },
+      { id: 'c70-4', type: 'short', label: 'Sec C — Short (3m)', count: 7, marksEach: 3 },
+      { id: 'c70-5', type: 'passage', label: 'Sec D — Case Study (4m)', count: 2, marksEach: 4 },
+      { id: 'c70-6', type: 'long', label: 'Sec E — Long Answer (5m)', count: 3, marksEach: 5 },
+    ],
+  },
+  {
+    id: 'board-it50',
+    label: 'CBSE IT 402',
+    badge: '50m • 2 Hrs',
+    maxMarks: 50,
+    time: '2 Hrs',
+    readingTimeNote: false,
+    rows: [
+      { id: 'it-1', type: 'mcq', label: 'Sec A — Objective MCQs', count: 24, marksEach: 1 },
+      { id: 'it-2', type: 'short', label: 'Sec B — Short Answer (2m)', count: 7, marksEach: 2 },
+      { id: 'it-3', type: 'long', label: 'Sec B — Long / Calc / SQL (4m)', count: 3, marksEach: 4 },
+    ],
+  },
 ];
 
 export const DEFAULT_LAYOUT: LayoutSettings = {
@@ -100,25 +167,19 @@ export const DEFAULT_BLUEPRINT_TEMPLATES: BlueprintTemplate[] = [
     ],
   },
   {
-    id: 'tpl-it50',
-    name: '50m CBSE IT 402',
-    rows: [
-      { id: 't2-1', type: 'mcq', label: 'MCQ (Objective)', count: 24, marksEach: 1 },
-      { id: 't2-2', type: 'short', label: 'Short Answer (2m)', count: 7, marksEach: 2 },
-      { id: 't2-3', type: 'long', label: 'Long / Case Study (4m)', count: 3, marksEach: 4 },
-    ],
+    id: 'tpl-up70',
+    name: 'UP Board 70m',
+    rows: BOARD_PRESETS_2026[0].rows,
   },
   {
-    id: 'tpl-hy80',
-    name: '80m Half-Yearly',
-    rows: [
-      { id: 't3-1', type: 'mcq', label: 'MCQ', count: 16, marksEach: 1 },
-      { id: 't3-2', type: 'assertion', label: 'Assertion–Reason', count: 4, marksEach: 1 },
-      { id: 't3-3', type: 'short', label: 'Short Answer (2m)', count: 6, marksEach: 2 },
-      { id: 't3-4', type: 'short', label: 'Short Answer (3m)', count: 7, marksEach: 3 },
-      { id: 't3-5', type: 'passage', label: 'Case Study / Passage', count: 3, marksEach: 4 },
-      { id: 't3-6', type: 'long', label: 'Long Answer (5m)', count: 3, marksEach: 5 },
-    ],
+    id: 'tpl-cbse80',
+    name: 'CBSE 80m',
+    rows: BOARD_PRESETS_2026[1].rows,
+  },
+  {
+    id: 'tpl-it50',
+    name: '50m CBSE IT 402',
+    rows: BOARD_PRESETS_2026[3].rows,
   },
 ];
 
@@ -134,6 +195,7 @@ export const DEFAULT_META: PaperMeta = {
   maxMarks: 20,
   date: '',
   language: 'en',
+  readingTimeNote: false,
   instructions: [...INSTRUCTION_PRESETS.en],
 };
 

@@ -36,6 +36,17 @@ export interface BlueprintTemplate {
   rows: BlueprintRow[];
 }
 
+export interface BoardPreset {
+  id: string;
+  label: string;
+  badge: string;
+  maxMarks: number;
+  time: string;
+  readingTimeNote: boolean;
+  defaultLanguage?: Language;
+  rows: BlueprintRow[];
+}
+
 export interface PaperMeta {
   schoolName: string;
   address: string;
@@ -51,6 +62,7 @@ export interface PaperMeta {
   instructions: string[];
   logoBase64?: string;
   setCode?: SetCode;
+  readingTimeNote?: boolean;
 }
 
 export interface MatchPair {
@@ -73,6 +85,26 @@ export interface GraphGrid {
   rows: number;
   cols: number;
   showAxes?: boolean;
+}
+
+export interface FigureBox {
+  caption?: string;
+  widthPct?: number; // 25 - 80%
+}
+
+export interface MathVisual {
+  kind: 'clock' | 'abacus' | 'fraction';
+  // Clock
+  hours?: number;
+  minutes?: number;
+  // Abacus
+  hundreds?: number;
+  tens?: number;
+  ones?: number;
+  // Fraction
+  fractionShape?: 'circle' | 'bar';
+  totalParts?: number;
+  shadedParts?: number;
 }
 
 export interface QuestionItem {
@@ -99,6 +131,8 @@ export interface QuestionItem {
   codeBlock?: string;
   numberGrid?: NumberGrid;
   graphGrid?: GraphGrid;
+  figureBox?: FigureBox;
+  mathVisual?: MathVisual;
 }
 
 export interface BankQuestion {
@@ -155,5 +189,6 @@ export interface PromptConfig {
   chaptersRange: string;
   extraNotes: string;
   includeAnswers: boolean;
+  verbatimBookOnly?: boolean;
   blueprint: BlueprintRow[];
 }

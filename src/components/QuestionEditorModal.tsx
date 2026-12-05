@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
+  Clock,
   Code2,
+  Frame,
   GitBranch,
   Grid3X3,
   Hash,
@@ -18,6 +20,7 @@ import {
 import { ASSERTION_OPTIONS_EN, ASSERTION_OPTIONS_HI } from '../lib/presets';
 import { DataTable, MatchPair, QuestionItem, QuestionType } from '../lib/types';
 import { MathText } from './MathText';
+import { FigureBoxView, MathVisualSvg } from './MathVisualSvg';
 
 interface QuestionEditorModalProps {
   question: QuestionItem | null;
@@ -69,6 +72,8 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
   const [showNumberGrid, setShowNumberGrid] = useState(false);
   const [numberGridText, setNumberGridText] = useState('');
   const [showGraphGrid, setShowGraphGrid] = useState(false);
+  const [showFigureBox, setShowFigureBox] = useState(false);
+  const [showMathVisual, setShowMathVisual] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
@@ -86,6 +91,8 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
           : '11, _, 13, _, 15, 16, _, 18'
       );
       setShowGraphGrid(Boolean(cloned.graphGrid));
+      setShowFigureBox(Boolean(cloned.figureBox));
+      setShowMathVisual(Boolean(cloned.mathVisual));
     } else {
       setDraft(null);
       setShowOrBox(false);
@@ -93,6 +100,8 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
       setShowCodeBox(false);
       setShowNumberGrid(false);
       setShowGraphGrid(false);
+      setShowFigureBox(false);
+      setShowMathVisual(false);
     }
   }, [question]);
 
@@ -104,6 +113,8 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
     (showCodeBox ? 1 : 0) +
     (showNumberGrid ? 1 : 0) +
     (showGraphGrid ? 1 : 0) +
+    (showFigureBox ? 1 : 0) +
+    (showMathVisual ? 1 : 0) +
     (showOrBox ? 1 : 0);
 
   const insertSymbol = (sym: string) => {
@@ -270,6 +281,43 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
     }
   };
 
+
+  const toggleFigureBox = () => {
+    if (showFigureBox) {
+      setShowFigureBox(false);
+      setDraft({ ...draft, figureBox: undefined });
+    } else {
+      setShowFigureBox(true);
+      setDraft({
+        ...draft,
+        figureBox: draft.figureBox || { caption: 'Fig. 1', widthPct: 42 },
+      });
+    }
+  };
+
+  const toggleMathVisual = () => {
+    if (showMathVisual) {
+      setShowMathVisual(false);
+      setDraft({ ...draft, mathVisual: undefined });
+    } else {
+      setShowMathVisual(true);
+      setDraft({
+        ...draft,
+        mathVisual: draft.mathVisual || {
+          kind: 'clock',
+          hours: 3,
+          minutes: 45,
+          hundreds: 2,
+          tens: 4,
+          ones: 3,
+          fractionShape: 'circle',
+          totalParts: 8,
+          shadedParts: 3,
+        },
+      });
+    }
+  };
+
   const handleSave = () => {
     onSave({
       ...draft,
@@ -279,6 +327,8 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
       codeBlock: showCodeBox && draft.codeBlock?.trim() ? draft.codeBlock.trim() : undefined,
       numberGrid: showNumberGrid ? draft.numberGrid : undefined,
       graphGrid: showGraphGrid ? draft.graphGrid : undefined,
+      figureBox: showFigureBox ? draft.figureBox : undefined,
+      mathVisual: showMathVisual ? draft.mathVisual : undefined,
     });
     onClose();
   };
@@ -985,6 +1035,296 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                           </button>
                         ))}
                       </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 4:3 Blank Figure Placeholder Box */}
+              <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <div className="w-8 h-8 rounded-xl bg-slate-900 text-white flex items-center justify-center">
+                      <Frame className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-extrabold text-slate-800">
+                        4:3 Figure Placeholder Box
+                      </div>
+                      <div className="text-[10px] text-slate-500">
+                        Blank 4:3 monochrome frame for geometry / drawing
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={toggleFigureBox}
+                    className={`btn-bouncy px-3 py-1.5 rounded-full text-xs font-bold ${
+                      showFigureBox
+                        ? 'bg-slate-900 text-white'
+                        : 'bg-slate-100 text-slate-700'
+                    }`}
+                  >
+                    {showFigureBox ? 'Remove' : '+ Add 4:3'}
+                  </button>
+                </div>
+
+                {showFigureBox && draft.figureBox && (
+                  <div className="space-y-2 pt-1">
+                    <input
+                      type="text"
+                      value={draft.figureBox.caption || ''}
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          figureBox: { ...draft.figureBox!, caption: e.target.value },
+                        })
+                      }
+                      placeholder="Caption (e.g. Fig. 1 / चित्र 1)"
+                      className="glass-input w-full rounded-xl px-3 py-2 text-xs font-bold"
+                    />
+                    <div>
+                      <div className="flex justify-between text-[11px] font-bold text-slate-600">
+                        <span>Box Width</span>
+                        <span>{draft.figureBox.widthPct || 42}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={25}
+                        max={75}
+                        value={draft.figureBox.widthPct || 42}
+                        onChange={(e) =>
+                          setDraft({
+                            ...draft,
+                            figureBox: { ...draft.figureBox!, widthPct: Number(e.target.value) },
+                          })
+                        }
+                        className="w-full accent-slate-900"
+                      />
+                    </div>
+                    <div className="p-2 rounded-xl bg-slate-50 border border-slate-200">
+                      <FigureBoxView box={draft.figureBox} />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Primary Maths SVG Generator (Clock / Abacus / Fraction) */}
+              <div className="rounded-2xl bg-sky-50/70 border border-sky-200/80 p-3 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <div className="w-8 h-8 rounded-xl bg-sky-500 text-white flex items-center justify-center">
+                      <Clock className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-extrabold text-slate-800">
+                        Primary SVG Visuals
+                      </div>
+                      <div className="text-[10px] text-slate-500">
+                        Analog Clock, Abacus Rods, or Shaded Fractions
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={toggleMathVisual}
+                    className={`btn-bouncy px-3 py-1.5 rounded-full text-xs font-bold ${
+                      showMathVisual
+                        ? 'bg-sky-500 text-white'
+                        : 'bg-white text-sky-700 border border-sky-200'
+                    }`}
+                  >
+                    {showMathVisual ? 'Remove' : '+ Add Visual'}
+                  </button>
+                </div>
+
+                {showMathVisual && draft.mathVisual && (
+                  <div className="space-y-2.5 pt-1">
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(
+                        [
+                          { id: 'clock', label: 'Clock' },
+                          { id: 'abacus', label: 'Abacus' },
+                          { id: 'fraction', label: 'Fraction' },
+                        ] as const
+                      ).map((k) => (
+                        <button
+                          key={k.id}
+                          type="button"
+                          onClick={() =>
+                            setDraft({
+                              ...draft,
+                              mathVisual: { ...draft.mathVisual!, kind: k.id },
+                            })
+                          }
+                          className={`btn-bouncy py-1.5 rounded-xl text-xs font-bold border ${
+                            draft.mathVisual!.kind === k.id
+                              ? 'bg-sky-500 text-white border-sky-500'
+                              : 'bg-white text-slate-600 border-slate-200'
+                          }`}
+                        >
+                          {k.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {draft.mathVisual.kind === 'clock' && (
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <div className="flex justify-between text-[11px] font-bold text-slate-700">
+                            <span>Hour</span>
+                            <span>{draft.mathVisual.hours ?? 3}</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={1}
+                            max={12}
+                            value={draft.mathVisual.hours ?? 3}
+                            onChange={(e) =>
+                              setDraft({
+                                ...draft,
+                                mathVisual: { ...draft.mathVisual!, hours: Number(e.target.value) },
+                              })
+                            }
+                            className="w-full accent-sky-500"
+                          />
+                        </div>
+                        <div>
+                          <div className="flex justify-between text-[11px] font-bold text-slate-700">
+                            <span>Minute</span>
+                            <span>{String(draft.mathVisual.minutes ?? 45).padStart(2, '0')}</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0}
+                            max={55}
+                            step={5}
+                            value={draft.mathVisual.minutes ?? 45}
+                            onChange={(e) =>
+                              setDraft({
+                                ...draft,
+                                mathVisual: {
+                                  ...draft.mathVisual!,
+                                  minutes: Number(e.target.value),
+                                },
+                              })
+                            }
+                            className="w-full accent-emerald-500"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {draft.mathVisual.kind === 'abacus' && (
+                      <div className="grid grid-cols-3 gap-2">
+                        {(
+                          [
+                            { key: 'hundreds', label: 'H' },
+                            { key: 'tens', label: 'T' },
+                            { key: 'ones', label: 'O' },
+                          ] as const
+                        ).map((rod) => (
+                          <div key={rod.key} className="bg-white rounded-xl p-2 border border-slate-200 text-center">
+                            <div className="text-[11px] font-extrabold text-slate-600">
+                              {rod.label}: {draft.mathVisual![rod.key] ?? 0}
+                            </div>
+                            <input
+                              type="range"
+                              min={0}
+                              max={9}
+                              value={draft.mathVisual![rod.key] ?? 0}
+                              onChange={(e) =>
+                                setDraft({
+                                  ...draft,
+                                  mathVisual: {
+                                    ...draft.mathVisual!,
+                                    [rod.key]: Number(e.target.value),
+                                  },
+                                })
+                              }
+                              className="w-full accent-sky-500 mt-1"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {draft.mathVisual.kind === 'fraction' && (
+                      <div className="space-y-2">
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {(['circle', 'bar'] as const).map((sh) => (
+                            <button
+                              key={sh}
+                              type="button"
+                              onClick={() =>
+                                setDraft({
+                                  ...draft,
+                                  mathVisual: { ...draft.mathVisual!, fractionShape: sh },
+                                })
+                              }
+                              className={`btn-bouncy py-1.5 rounded-xl text-xs font-bold capitalize border ${
+                                (draft.mathVisual!.fractionShape || 'circle') === sh
+                                  ? 'bg-slate-900 text-white border-slate-900'
+                                  : 'bg-white text-slate-600 border-slate-200'
+                              }`}
+                            >
+                              {sh}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <div className="flex justify-between text-[11px] font-bold text-slate-700">
+                              <span>Total Parts</span>
+                              <span>{draft.mathVisual.totalParts ?? 8}</span>
+                            </div>
+                            <input
+                              type="range"
+                              min={2}
+                              max={12}
+                              value={draft.mathVisual.totalParts ?? 8}
+                              onChange={(e) => {
+                                const total = Number(e.target.value);
+                                setDraft({
+                                  ...draft,
+                                  mathVisual: {
+                                    ...draft.mathVisual!,
+                                    totalParts: total,
+                                    shadedParts: Math.min(total, draft.mathVisual!.shadedParts ?? 3),
+                                  },
+                                });
+                              }}
+                              className="w-full accent-sky-500"
+                            />
+                          </div>
+                          <div>
+                            <div className="flex justify-between text-[11px] font-bold text-slate-700">
+                              <span>Shaded</span>
+                              <span>{draft.mathVisual.shadedParts ?? 3}</span>
+                            </div>
+                            <input
+                              type="range"
+                              min={0}
+                              max={draft.mathVisual.totalParts ?? 8}
+                              value={draft.mathVisual.shadedParts ?? 3}
+                              onChange={(e) =>
+                                setDraft({
+                                  ...draft,
+                                  mathVisual: {
+                                    ...draft.mathVisual!,
+                                    shadedParts: Number(e.target.value),
+                                  },
+                                })
+                              }
+                              className="w-full accent-emerald-500"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="p-2 rounded-xl bg-white border border-slate-200">
+                      <MathVisualSvg visual={draft.mathVisual} />
                     </div>
                   </div>
                 )}

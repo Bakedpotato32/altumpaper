@@ -19,7 +19,10 @@ import {
   Maximize2,
   PenLine,
   Plus,
+  Files,
+  Presentation,
   Printer,
+  Sparkles,
   Redo2,
   Scissors,
   ShieldCheck,
@@ -35,8 +38,9 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { exportSheetToPDF } from '../lib/pdfExport';
+import { exportProjectorQuizHTML } from '../lib/quizExport';
 import { runPreflightCheck } from '../lib/preflight';
-import { ASSERTION_OPTIONS_EN, ASSERTION_OPTIONS_HI } from '../lib/presets';
+import { ASSERTION_OPTIONS_EN, ASSERTION_OPTIONS_HI, READING_TIME_NOTES } from '../lib/presets';
 import { generateShuffledSet } from '../lib/shuffler';
 import { calculatePaperMarks, calculateSectionMarks, triggerPrintPDF } from '../lib/storage';
 import {
@@ -50,6 +54,8 @@ import {
   WorksheetLineStyle,
 } from '../lib/types';
 import { MathText } from './MathText';
+import { FigureBoxView, MathVisualSvg } from './MathVisualSvg';
+import { OmrSheetModal } from './OmrSheetModal';
 import { PreflightModal } from './PreflightModal';
 import { ReorderSheetModal } from './ReorderSheetModal';
 
@@ -88,6 +94,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   const [showLayoutSheet, setShowLayoutSheet] = useState(false);
   const [showPreflight, setShowPreflight] = useState(false);
   const [showReorder, setShowReorder] = useState(false);
+  const [showOmrModal, setShowOmrModal] = useState(false);
   const [wordBankEditor, setWordBankEditor] = useState<{
     secId: string;
     secTitle: string;
@@ -100,6 +107,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
 
   const [shuffleMcqOpts, setShuffleMcqOpts] = useState(true);
   const [isExporting, setIsExporting] = useState(false);
+  const [isAutoFitting, setIsAutoFitting] = useState(false);
   const [fitScale, setFitScale] = useState(0.45);
   const [zoomMul, setZoomMul] = useState(1);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -131,6 +139,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         Boolean(wordBankEditor) ||
         showPreflight ||
         showReorder ||
+        showOmrModal ||
         Boolean(selectedQ) ||
         Boolean(selectedSecId)
     );
@@ -139,6 +148,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
     wordBankEditor,
     showPreflight,
     showReorder,
+    showOmrModal,
     selectedQ,
     selectedSecId,
     onSheetToggle,
@@ -357,22 +367,89 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
     onToast('Section removed (tap Undo to restore)');
   };
 
-  const handleAutoFit = () => {
-    if (sheetHeight <= A4_HEIGHT_PX + 10) {
-      onToast('Already fits cleanly on 1 A4 page!');
-      return;
+  const handleAutoFit = async () => {
+    if (!sheetRef.current || isAutoFitting || layout.twoUp) return;
+    setIsAutoFitting(true);
+    clearSelection();
+
+    const tiers: Partial<LayoutSettings>[] = [
+      { fontSize: 8, lineHeight: 1.12, marginMm: 4, compactHeader: true, mcqColumns: 4 },
+      { fontSize: 8.5, lineHeight: 1.16, marginMm: 5, compactHeader: true, mcqColumns: 2 },
+      { fontSize: 9, lineHeight: 1.2, marginMm: 6, compactHeader: true, mcqColumns: 2 },
+      { fontSize: 9.5, lineHeight: 1.24, marginMm: 6, compactHeader: true, mcqColumns: 2 },
+      { fontSize: 10, lineHeight: 1.28, marginMm: 7, compactHeader: false, mcqColumns: 2 },
+      { fontSize: 10.5, lineHeight: 1.32, marginMm: 8, compactHeader: false, mcqColumns: 2 },
+      { fontSize: 11, lineHeight: 1.36, marginMm: 8, compactHeader: false, mcqColumns: 2 },
+      { fontSize: 11.5, lineHeight: 1.4, marginMm: 9, compactHeader: false, mcqColumns: 2 },
+      { fontSize: 12, lineHeight: 1.44, marginMm: 9, compactHeader: false, mcqColumns: 2 },
+      { fontSize: 12.5, lineHeight: 1.48, marginMm: 10, compactHeader: false, mcqColumns: 2 },
+      { fontSize: 13, lineHeight: 1.52, marginMm: 10, compactHeader: false, mcqColumns: 2 },
+      { fontSize: 13.5, lineHeight: 1.56, marginMm: 10, compactHeader: false, mcqColumns: 2 },
+    ];
+
+    const waitPaint = () => new Promise((r) => setTimeout(r, 45));
+    let low = 0;
+    let high = tiers.length - 1;
+    let best = 0;
+
+    try {
+      while (low <= high) {
+        const mid = Math.floor((low + high) / 2);
+        onChangePaper({ ...paper, layout: { ...paper.layout, ...tiers[mid] } });
+        await waitPaint();
+        const h = sheetRef.current?.scrollHeight || A4_HEIGHT_PX;
+        if (h <= A4_HEIGHT_PX + 4) {
+          best = mid;
+          low = mid + 1;
+        } else {
+          high = mid - 1;
+        }
+      }
+      onChangePaper({ ...paper, layout: { ...paper.layout, ...tiers[best] } });
+      onToast(`Auto-Fit applied: ${tiers[best].fontSize}pt (maximized for 1 A4 page)`);
+    } finally {
+      setIsAutoFitting(false);
     }
-    const nextFont = Math.max(8, Number((layout.fontSize - 1).toFixed(1)));
-    const nextLine = Math.max(1.12, Number((layout.lineHeight - 0.1).toFixed(2)));
-    const nextMargin = Math.max(5, layout.marginMm - 2);
-    updateLayout({
-      fontSize: nextFont,
-      lineHeight: nextLine,
-      marginMm: nextMargin,
-      compactHeader: true,
-      mcqColumns: layout.mcqColumns === 1 ? 2 : layout.mcqColumns,
-    });
-    onToast('Tightened spacing to fit 1 page (tap again if still spilling)');
+  };
+
+  const handleDualExportPDF = async () => {
+    if (!sheetRef.current || isExporting) return;
+    clearSelection();
+    setShowLayoutSheet(false);
+    setIsExporting(true);
+    const prevKeyState = layout.showAnswerKey;
+    const setPart = meta.setCode ? `_Set_${meta.setCode}` : '';
+    const baseName = `${meta.className}_${meta.subject}_${meta.examName}${setPart}`;
+
+    try {
+      onToast('1/2 Saving Question Paper PDF...');
+      onChangePaper({ ...paper, layout: { ...paper.layout, showAnswerKey: false } });
+      await new Promise((r) => setTimeout(r, 120));
+      await exportSheetToPDF(sheetRef.current, baseName);
+
+      onToast('2/2 Saving Teacher Answer Key PDF...');
+      onChangePaper({ ...paper, layout: { ...paper.layout, showAnswerKey: true } });
+      await new Promise((r) => setTimeout(r, 120));
+      await exportSheetToPDF(sheetRef.current, `${baseName}_AnswerKey`);
+
+      onChangePaper({ ...paper, layout: { ...paper.layout, showAnswerKey: prevKeyState } });
+      onToast('Saved BOTH Paper & Answer Key PDFs to Downloads!');
+    } catch (err: any) {
+      onChangePaper({ ...paper, layout: { ...paper.layout, showAnswerKey: prevKeyState } });
+      onToast(`Dual export failed: ${err?.message || 'Try again'}`);
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleExportProjectorQuiz = async () => {
+    setShowLayoutSheet(false);
+    try {
+      const res = await exportProjectorQuizHTML(paper);
+      onToast(`Quiz HTML (${res.count} Qs) saved: ${res.savedPath}`);
+    } catch (err: any) {
+      onToast(err?.message || 'Could not export quiz HTML.');
+    }
   };
 
   const getFileBaseName = () => {
@@ -621,8 +698,25 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               Time: {meta.time} | M.M.: {meta.maxMarks}
             </div>
           </div>
-          {!layout.compactHeader && meta.instructions.length > 0 && !layout.showAnswerKey && (
+          {meta.readingTimeNote && !layout.showAnswerKey && (
+            <div
+              className="mt-1.5 font-bold text-center"
+              style={{ fontSize: `${Math.max(8, layout.fontSize - 1)}pt` }}
+            >
+              {isHi ? READING_TIME_NOTES.hi : READING_TIME_NOTES.en}
+            </div>
+          )}
+
+        {!layout.compactHeader && meta.instructions.length > 0 && !layout.showAnswerKey && (
             <div className="mt-1.5 italic" style={{ fontSize: `${Math.max(8, layout.fontSize - 1.5)}pt` }}>
+              {meta.readingTimeNote && !layout.showAnswerKey && (
+            <div
+              className="mt-1.5 font-bold text-center"
+              style={{ fontSize: `${Math.max(8, layout.fontSize - 1)}pt` }}
+            >
+              {isHi ? READING_TIME_NOTES.hi : READING_TIME_NOTES.en}
+            </div>
+          )}
               <span className="font-bold not-italic">General Instructions: </span>
               {meta.instructions.join(' • ')}
             </div>
@@ -1153,6 +1247,10 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
 
                                     {q.graphGrid && renderGraphSvg(q.graphGrid)}
 
+                                    {q.figureBox && <FigureBoxView box={q.figureBox} />}
+
+                                    {q.mathVisual && <MathVisualSvg visual={q.mathVisual} />}
+
                                     {q.table &&
                                       (q.table.headers.length > 0 || q.table.rows.length > 0) && (
                                         <table className="w-full mt-1.5 mb-1 border-collapse border border-black">
@@ -1599,19 +1697,32 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         {/* Slim Zoom & Auto-Fit Row */}
         <div className="flex items-center justify-between pt-0.5 px-0.5 text-[11px] text-slate-500">
           <div className="flex items-center gap-1.5 min-w-0">
-            {sheetHeight > A4_HEIGHT_PX + 10 && !layout.twoUp ? (
+            {!layout.twoUp ? (
               <button
                 type="button"
+                disabled={isAutoFitting}
                 onClick={handleAutoFit}
-                className="btn-bouncy px-2.5 py-1 rounded-full bg-rose-500 text-white text-[11px] font-extrabold flex items-center gap-1"
+                className={`btn-bouncy px-2.5 py-1 rounded-full text-[11px] font-extrabold flex items-center gap-1 ${
+                  sheetHeight > A4_HEIGHT_PX + 10
+                    ? 'bg-rose-500 text-white shadow-sm'
+                    : 'bg-sky-500/12 text-sky-700 border border-sky-200'
+                }`}
               >
-                <Maximize2 className="w-3 h-3" /> Fit to 1 Page
+                {isAutoFitting ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : sheetHeight > A4_HEIGHT_PX + 10 ? (
+                  <Maximize2 className="w-3 h-3" />
+                ) : (
+                  <Sparkles className="w-3 h-3" />
+                )}
+                {isAutoFitting
+                  ? 'Fitting...'
+                  : sheetHeight > A4_HEIGHT_PX + 10
+                  ? 'Fix Spill (1P)'
+                  : 'Max-Font Fit'}
               </button>
             ) : (
-              <span className="truncate">
-                {meta.setCode ? `SET ${meta.setCode} • ` : ''}
-                Tap a question or section to edit
-              </span>
+              <span className="truncate">2-Up Half-Page Mode Active</span>
             )}
           </div>
 
@@ -2140,32 +2251,44 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               )}
             </div>
 
-            <div className="p-3 rounded-2xl bg-pink-50/70 border border-pink-200/80 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-pink-500 text-white flex items-center justify-center">
-                  <CircleDot className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="text-xs font-extrabold text-slate-900">
-                    Compact OMR Bubble Strip
+            <div className="p-3 rounded-2xl bg-pink-50/70 border border-pink-200/80 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-xl bg-pink-500 text-white flex items-center justify-center">
+                    <CircleDot className="w-4 h-4" />
                   </div>
-                  <div className="text-[10px] text-slate-600">
-                    Auto-adds (A)(B)(C)(D) bubble grid for all MCQs
+                  <div>
+                    <div className="text-xs font-extrabold text-slate-900">
+                      OMR Bubble Strip (On Paper)
+                    </div>
+                    <div className="text-[10px] text-slate-600">
+                      Adds (A)(B)(C)(D) bubbles for all MCQs
+                    </div>
                   </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => updateLayout({ showOmrStrip: !showOmrStrip })}
+                  className={`w-11 h-6 rounded-full p-0.5 transition-colors ${
+                    showOmrStrip ? 'bg-pink-500' : 'bg-slate-300'
+                  }`}
+                >
+                  <div
+                    className={`w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${
+                      showOmrStrip ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
               </div>
               <button
                 type="button"
-                onClick={() => updateLayout({ showOmrStrip: !showOmrStrip })}
-                className={`w-11 h-6 rounded-full p-0.5 transition-colors ${
-                  showOmrStrip ? 'bg-pink-500' : 'bg-slate-300'
-                }`}
+                onClick={() => {
+                  setShowLayoutSheet(false);
+                  setShowOmrModal(true);
+                }}
+                className="btn-bouncy w-full py-2 rounded-xl bg-pink-500 text-white text-xs font-extrabold"
               >
-                <div
-                  className={`w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${
-                    showOmrStrip ? 'translate-x-5' : 'translate-x-0'
-                  }`}
-                />
+                Open Standalone 2-Up / 4-Up OMR Sheet PDF
               </button>
             </div>
 
@@ -2377,6 +2500,29 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               </div>
             </div>
 
+            <div className="p-3 rounded-2xl bg-gradient-to-br from-emerald-50/80 via-sky-50/80 to-pink-50/80 border border-sky-200/80 space-y-2">
+              <div className="text-xs font-extrabold text-slate-900">
+                Quick Export Tools (Downloads/)
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={isExporting}
+                  onClick={handleDualExportPDF}
+                  className="btn-bouncy py-2.5 px-2 rounded-xl bg-gradient-to-r from-emerald-500 to-sky-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm"
+                >
+                  <Files className="w-3.5 h-3.5" /> Paper + Key PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportProjectorQuiz}
+                  className="btn-bouncy py-2.5 px-2 rounded-xl bg-gradient-to-r from-pink-500 to-amber-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm"
+                >
+                  <Presentation className="w-3.5 h-3.5" /> Projector Quiz
+                </button>
+              </div>
+            </div>
+
             <div className="flex gap-2">
               <button
                 type="button"
@@ -2407,6 +2553,13 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         }}
         onEditQuestion={onEditQuestion}
         onExportAnyway={handleExportPDF}
+      />
+
+      <OmrSheetModal
+        isOpen={showOmrModal}
+        meta={meta}
+        onClose={() => setShowOmrModal(false)}
+        onToast={onToast}
       />
 
       <ReorderSheetModal

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Award,
   BookOpen,
   Building2,
   Check,
@@ -11,6 +12,7 @@ import {
   GraduationCap,
   Image as ImageIcon,
   Languages,
+  Lock,
   Minus,
   PenTool,
   Plus,
@@ -18,10 +20,11 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { EXAM_PRESETS, INSTRUCTION_PRESETS } from '../lib/presets';
+import { BOARD_PRESETS_2026, EXAM_PRESETS, INSTRUCTION_PRESETS } from '../lib/presets';
 import {
   BlueprintRow,
   BlueprintTemplate,
+  BoardPreset,
   Language,
   PaperMeta,
   PromptConfig,
@@ -79,6 +82,8 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
   const [showSaveBp, setShowSaveBp] = useState(false);
   const [newBpName, setNewBpName] = useState('');
 
+  const isVerbatim = promptConfig.verbatimBookOnly !== false;
+
   useEffect(() => {
     onSheetToggle?.(showHeaderSheet || showAddSchool);
   }, [showHeaderSheet, showAddSchool, onSheetToggle]);
@@ -100,6 +105,24 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
           ? [...INSTRUCTION_PRESETS.hi]
           : [...INSTRUCTION_PRESETS.en],
       logoBase64: school.logoBase64,
+    });
+  };
+
+  const applyBoardPreset = (preset: BoardPreset) => {
+    const clonedRows = preset.rows.map((r, i) => ({
+      ...r,
+      id: `bp-${Date.now()}-${i}`,
+    }));
+    onChangeMeta({
+      ...meta,
+      maxMarks: preset.maxMarks,
+      time: preset.time,
+      readingTimeNote: preset.readingTimeNote,
+    });
+    onChangePromptConfig({
+      ...promptConfig,
+      mode: 'textbook',
+      blueprint: clonedRows,
     });
   };
 
@@ -272,6 +295,11 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
               <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-pink-500/15 text-pink-700">
                 {langLabel}
               </span>
+              {meta.readingTimeNote && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-500/15 text-amber-800">
+                  +15m Read
+                </span>
+              )}
             </div>
 
             <h2 className="text-lg font-extrabold text-slate-900 tracking-tight truncate pt-0.5">
@@ -304,7 +332,52 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
         </div>
       </section>
 
-      {/* 3. Source Mode Selector & Thumb-Friendly Blueprint */}
+      {/* 3. 1-Tap 2026–27 Board Pattern Quick Strip */}
+      <section className="liquid-surface rounded-[26px] p-3.5 space-y-2.5">
+        <div className="flex items-center gap-2">
+          <div className="w-7 h-7 rounded-xl bg-gradient-to-br from-amber-400 to-pink-500 text-white flex items-center justify-center shadow-sm">
+            <Award className="w-3.5 h-3.5" />
+          </div>
+          <div>
+            <h3 className="text-xs font-extrabold text-slate-900">
+              2026–27 Board Patterns (1-Tap)
+            </h3>
+            <p className="text-[10px] text-slate-500">
+              Auto-sets Marks, Time, 15m Reading Note &amp; Blueprint
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          {BOARD_PRESETS_2026.map((preset) => {
+            const isMatched =
+              meta.maxMarks === preset.maxMarks && meta.time === preset.time;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => applyBoardPreset(preset)}
+                className={`btn-bouncy p-2.5 rounded-2xl text-left border transition-all ${
+                  isMatched
+                    ? 'bg-slate-900 text-white border-slate-900 shadow-md'
+                    : 'bg-white/85 text-slate-800 border-slate-200/80'
+                }`}
+              >
+                <div className="text-xs font-extrabold">{preset.label}</div>
+                <div
+                  className={`text-[10px] mt-0.5 ${
+                    isMatched ? 'text-white/75' : 'text-slate-500'
+                  }`}
+                >
+                  {preset.badge}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 4. Source Mode Selector & Blueprint */}
       <section className="liquid-surface rounded-[28px] p-4 space-y-3.5">
         <div>
           <h3 className="text-sm font-extrabold text-slate-800">Source Material</h3>
@@ -382,7 +455,6 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
               className="glass-input w-full rounded-2xl px-3.5 py-2.5 text-xs font-semibold"
             />
 
-            {/* Saved Blueprint Templates */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-600">Saved Blueprints</span>
@@ -436,7 +508,6 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
               )}
             </div>
 
-            {/* Thumb-Friendly Blueprint Rows */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-extrabold text-slate-700">Marks Blueprint</span>
@@ -565,15 +636,49 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
           </div>
         )}
 
-        {/* Answer Key Toggle + Optional Note */}
+        {/* Strict Verbatim Lock + Answer Key Toggle + Note */}
         <div className="space-y-2.5 pt-1">
           <input
             type="text"
             value={promptConfig.extraNotes}
             onChange={(e) => onChangePromptConfig({ ...promptConfig, extraNotes: e.target.value })}
-            placeholder="Optional note for AI (e.g. keep questions medium difficulty)"
+            placeholder="Optional note for AI (e.g. include 2 internal OR choices)"
             className="glass-input w-full rounded-2xl px-3.5 py-2.5 text-xs"
           />
+
+          <button
+            type="button"
+            onClick={() =>
+              onChangePromptConfig({
+                ...promptConfig,
+                verbatimBookOnly: !isVerbatim,
+              })
+            }
+            className="btn-bouncy w-full flex items-center justify-between p-3 rounded-2xl bg-sky-50/80 border border-sky-200/80 text-left"
+          >
+            <div className="flex items-center gap-2">
+              <Lock className="w-4 h-4 text-sky-600 shrink-0" />
+              <div>
+                <div className="text-xs font-extrabold text-slate-800">
+                  Strict Verbatim Book-Only Lock
+                </div>
+                <div className="text-[10px] text-slate-500">
+                  Forces AI to copy exact book wording (zero invented Qs)
+                </div>
+              </div>
+            </div>
+            <div
+              className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
+                isVerbatim ? 'bg-sky-500' : 'bg-slate-300'
+              }`}
+            >
+              <div
+                className={`w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${
+                  isVerbatim ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </div>
+          </button>
 
           <button
             type="button"
@@ -606,7 +711,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
         </div>
       </section>
 
-      {/* 4. Primary Action Dock */}
+      {/* 5. Primary Action Dock */}
       <div className="space-y-2.5">
         <button
           type="button"
@@ -811,6 +916,35 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                   />
                 </div>
               </div>
+
+              {/* 15-Minute Board Reading Time Note Toggle */}
+              <button
+                type="button"
+                onClick={() =>
+                  onChangeMeta({ ...meta, readingTimeNote: !meta.readingTimeNote })
+                }
+                className="btn-bouncy w-full flex items-center justify-between p-3 rounded-2xl bg-amber-50/80 border border-amber-200/80 text-left"
+              >
+                <div>
+                  <div className="text-xs font-extrabold text-slate-800">
+                    15-Min Board Reading Time Note
+                  </div>
+                  <div className="text-[10px] text-slate-600">
+                    Prints official UP Board / CBSE 15-minute reading notice
+                  </div>
+                </div>
+                <div
+                  className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
+                    meta.readingTimeNote ? 'bg-amber-500' : 'bg-slate-300'
+                  }`}
+                >
+                  <div
+                    className={`w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${
+                      meta.readingTimeNote ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </div>
+              </button>
 
               <div className="space-y-1.5 pt-1">
                 <label className="text-xs font-bold text-slate-500 ml-1 flex items-center gap-1">

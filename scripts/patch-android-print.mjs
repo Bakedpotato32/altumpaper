@@ -155,6 +155,19 @@ public class NativePrintPlugin extends Plugin {
         writeBytesToDownloads(fileName, "application/json", bytes, call);
     }
 
+
+    @PluginMethod
+    public void saveHtmlToDownloads(PluginCall call) {
+        String fileName = call.getString("fileName", "AltumPaper_Quiz.html");
+        String htmlContent = call.getString("htmlContent");
+        if (htmlContent == null || htmlContent.isEmpty()) {
+            call.reject("Missing HTML content");
+            return;
+        }
+        byte[] bytes = htmlContent.getBytes(StandardCharsets.UTF_8);
+        writeBytesToDownloads(fileName, "text/html", bytes, call);
+    }
+
     @PluginMethod
     public void downloadAndInstallApk(PluginCall call) {
         String apkUrl = call.getString("url");

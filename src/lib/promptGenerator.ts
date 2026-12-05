@@ -1,6 +1,8 @@
 import { PaperMeta, PromptConfig } from './types';
 
 export function buildAIPrompt(meta: PaperMeta, config: PromptConfig): string {
+  const isVerbatim = config.verbatimBookOnly !== false;
+
   const langRule =
     meta.language === 'hi'
       ? 'Write ALL headings, instructions, questions, options, and answers in clean Hindi (Devanagari Unicode script). Do NOT use Hinglish.'
@@ -23,22 +25,26 @@ export function buildAIPrompt(meta: PaperMeta, config: PromptConfig): string {
     )
     .join('\n');
 
+  const verbatimBlock = isVerbatim
+    ? `- STRICT VERBATIM BOOK-ONLY RULE: Copy EVERY question, MCQ option, fill-in-the-blank, and match pair WORD-FOR-WORD directly from the attached images. DO NOT invent new questions, DO NOT paraphrase textbook wording, and DO NOT add questions from outside the attached pages.`
+    : `- You may adapt or rephrase questions from the attached pages as needed to hit the exact marks blueprint.`;
+
   const taskBlock =
     config.mode === 'handwritten'
       ? `TASK MODE: HANDWRITTEN QUESTION PAPER TRANSCRIPTION
 - I have attached photo(s) of a handwritten/raw question paper.
 - Transcribe EVERY question, section, Word Bank / Help Box, Data Table, Code/SQL snippet, Missing-Number Grid, OR/अथवा internal choice, "Attempt any X" rule, sub-part, MCQ option, match pair, passage, assertion-reason, and mark EXACTLY as written.
-- Fix only obvious spelling/punctuation slips without changing the meaning or difficulty.
+${verbatimBlock}
 - If a question refers to a diagram/figure on the sheet, keep the question text clean (I will crop and attach the diagram inside my app).
 - Ensure total marks match ${meta.maxMarks} (or the exact sum written on the sheet).`
       : `TASK MODE: TEXTBOOK EXERCISE PAPER GENERATOR
 - I have attached photo(s) of textbook chapters/exercises.
 - Scope / Chapters: ${config.chaptersRange || 'Use the attached textbook pages'}
+${verbatimBlock}
 - Create a well-balanced, exam-ready question paper strictly following this Marks Blueprint (Target Total: ${
           blueprintTotal || meta.maxMarks
         } marks):
 ${blueprintLines || `  - Balanced mix of questions totaling ${meta.maxMarks} marks`}
-- Pick clear, age-appropriate questions directly from the attached textbook pages without repeating the same concept.
 - Make sure the total attempted marks equal EXACTLY ${blueprintTotal || meta.maxMarks}.`;
 
   const answerRule = config.includeAnswers
@@ -89,13 +95,6 @@ REQUIRED JSON SCHEMA:
           "marks": 1,
           "options": ["Opt 1", "Opt 2", "Opt 3", "Opt 4"],
           "answer": "Opt 1"
-        },
-        {
-          "type": "short",
-          "text": "Fill in the missing numbers:",
-          "marks": 2,
-          "numberGrid": { "items": ["21", "", "23", "", "25"], "cols": 5 },
-          "answer": "22, 24"
         }
       ]
     }
