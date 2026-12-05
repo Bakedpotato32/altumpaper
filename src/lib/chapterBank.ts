@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import { buildFillWordBankFromSection, shuffleMatchColumnB } from './paperHelpers';
 import { INSTRUCTION_PRESETS } from './presets';
 import { saveQuestionBankAll } from './storage';
 import type {
@@ -551,11 +552,41 @@ export function buildReviewPaperFromChapterSummary(
   };
 }
 
+function applySectionPolish(
+  sections: QuestionSection[],
+  opts?: { autoHelpBox?: boolean; autoShuffleMatch?: boolean }
+): QuestionSection[] {
+  return sections.map((sec) => {
+    let nextQs = sec.questions;
+    if (opts?.autoShuffleMatch) {
+      nextQs = nextQs.map((q) =>
+        q.type === 'match' && q.matchPairs && q.matchPairs.length >= 2
+          ? { ...q, matchPairs: shuffleMatchColumnB(q.matchPairs) }
+          : q
+      );
+    }
+    let nextWordBank = sec.wordBank;
+    if (
+      opts?.autoHelpBox &&
+      (!nextWordBank || nextWordBank.length === 0) &&
+      nextQs.some((q) => q.type === 'fill')
+    ) {
+      const wb = buildFillWordBankFromSection({ ...sec, questions: nextQs });
+      if (wb.length > 0) nextWordBank = wb;
+    }
+    return {
+      ...sec,
+      questions: nextQs,
+      wordBank: nextWordBank,
+    };
+  });
+}
+
 /**
  * Smart Multi-Chapter Offline Auto-Generator:
  * - Round-robin chapter balancing spreads picks evenly across all selected chapters.
  * - Prioritizes least-recently-used questions inside each chapter.
- * - Optional Auto Internal OR pairing for Long Answer questions.
+ * - Optional Auto Internal OR pairing, Auto Help Box & Match Column B Shuffle.
  */
 export function generateAutoPaperFromBank(
   selectedChapters: ChapterSummary[],
@@ -569,6 +600,10 @@ export function generateAutoPaperFromBank(
     examName?: string;
     balanceChapters?: boolean;
     autoOrForLong?: boolean;
+    autoHelpBox?: boolean;
+    autoShuffleMatch?: boolean;
+    metaPatch?: Partial<PaperMeta>;
+    layoutPatch?: Partial<LayoutSettings>;
   }
 ): {
   paper?: ExamPaper;
@@ -603,7 +638,6 @@ export function generateAutoPaperFromBank(
     const chosen: BankQuestion[] = [];
 
     if (balanceChapters && selectedChapters.length > 1) {
-      // Build a least-recently-used queue per chapter & shuffle starting chapter order
       const queues = selectedChapters
         .map((ch) => ({
           chKey: ch.key,
@@ -636,7 +670,6 @@ export function generateAutoPaperFromBank(
       });
     }
 
-    // Optional Auto Internal OR pairing for Long Answers
     const longAlternates =
       autoOrForLong && row.type === 'long'
         ? rankItems(pool.filter((e) => e.question.type === 'long' && !pickedIds.has(e.id)))
@@ -647,7 +680,6 @@ export function generateAutoPaperFromBank(
       qCopy.bankId = entry.id;
 
       if (autoOrForLong && row.type === 'long' && !qCopy.orText && longAlternates.length > 0) {
-        // Prefer an alternate from a different chapter if available
         const diffIdx = longAlternates.findIndex((alt) => alt.chapter !== entry.chapter);
         const alt = longAlternates.splice(diffIdx >= 0 ? diffIdx : 0, 1)[0];
         if (alt) {
@@ -679,8 +711,13 @@ export function generateAutoPaperFromBank(
   }
 
   const primary = selectedChapters[0];
-  const lang = primary.items[0]?.language || baseMeta.language || 'en';
-  const sections = groupQuestionsIntoSections(pickedItems, lang);
+  const lang = overrides?.metaPatch?.language || primary.items[0]?.language || baseMeta.language || 'en';
+  const rawSections = groupQuestionsIntoSections(pickedItems, lang);
+  const sections = applySectionPolish(rawSections, {
+    autoHelpBox: overrides?.autoHelpBox,
+    autoShuffleMatch: overrides?.autoShuffleMatch,
+  });
+
   const computedMarks = sections.reduce(
     (sum, s) => sum + s.questions.reduce((qs, q) => qs + (Number(q.marks) || 0), 0),
     0
@@ -691,12 +728,13 @@ export function generateAutoPaperFromBank(
     updatedAt: Date.now(),
     meta: {
       ...baseMeta,
+      ...(overrides?.metaPatch || {}),
       className: primary.className,
       subject: primary.subject,
-      examName: overrides?.examName?.trim() || baseMeta.examName,
+      examName: overrides?.examName?.trim() || overrides?.metaPatch?.examName || baseMeta.examName,
       language: lang,
       maxMarks: overrides?.maxMarks || computedMarks,
-      time: overrides?.time || baseMeta.time,
+      time: overrides?.time || overrides?.metaPatch?.time || baseMeta.time,
       readingTimeNote:
         overrides?.readingTimeNote !== undefined
           ? overrides.readingTimeNote
@@ -707,6 +745,7 @@ export function generateAutoPaperFromBank(
     },
     layout: {
       ...baseLayout,
+      ...(overrides?.layoutPatch || {}),
       showAnswerKey: false,
     },
     sections,
@@ -720,28 +759,44 @@ export function generateAutoPaperFromBank(
 }
 
 /**
- * Manual Checkbox Picker Paper Builder.
+ * Manual Checkbox Picker Paper Builder (supports Step 1 setup, inline marks overrides & polish rules).
  */
 export function buildPaperFromSelectedBankItems(
   selectedEntries: BankQuestion[],
   baseMeta: PaperMeta,
   baseLayout: LayoutSettings,
-  examNameOverride?: string
+  options?: {
+    examName?: string;
+    maxMarks?: number;
+    time?: string;
+    readingTimeNote?: boolean;
+    marksByBankId?: Record<string, number>;
+    autoHelpBox?: boolean;
+    autoShuffleMatch?: boolean;
+    metaPatch?: Partial<PaperMeta>;
+    layoutPatch?: Partial<LayoutSettings>;
+  }
 ): { paper?: ExamPaper; usedBankIds: string[]; error?: string } {
   if (selectedEntries.length === 0) {
     return { usedBankIds: [], error: 'Select at least 1 question first.' };
   }
 
   const first = selectedEntries[0];
-  const lang = first.language || baseMeta.language || 'en';
-  const sections = groupQuestionsIntoSections(
+  const lang = options?.metaPatch?.language || first.language || baseMeta.language || 'en';
+  const rawSections = groupQuestionsIntoSections(
     selectedEntries.map((entry) => {
       const qCopy: QuestionItem = JSON.parse(JSON.stringify(entry.question));
       qCopy.bankId = entry.id;
-      return { q: qCopy };
+      const customMark = options?.marksByBankId?.[entry.id];
+      return { q: qCopy, marksOverride: customMark };
     }),
     lang
   );
+
+  const sections = applySectionPolish(rawSections, {
+    autoHelpBox: options?.autoHelpBox,
+    autoShuffleMatch: options?.autoShuffleMatch,
+  });
 
   const computedMarks = sections.reduce(
     (sum, s) => sum + s.questions.reduce((qs, q) => qs + (Number(q.marks) || 0), 0),
@@ -753,17 +808,24 @@ export function buildPaperFromSelectedBankItems(
     updatedAt: Date.now(),
     meta: {
       ...baseMeta,
+      ...(options?.metaPatch || {}),
       className: first.className || baseMeta.className,
       subject: first.subject || baseMeta.subject,
-      examName: examNameOverride?.trim() || baseMeta.examName,
+      examName: options?.examName?.trim() || options?.metaPatch?.examName || baseMeta.examName,
       language: lang,
-      maxMarks: computedMarks,
+      maxMarks: options?.maxMarks || computedMarks,
+      time: options?.time || options?.metaPatch?.time || baseMeta.time,
+      readingTimeNote:
+        options?.readingTimeNote !== undefined
+          ? options.readingTimeNote
+          : baseMeta.readingTimeNote,
       setCode: '',
       instructions:
         lang === 'hi' ? [...INSTRUCTION_PRESETS.hi] : [...INSTRUCTION_PRESETS.en],
     },
     layout: {
       ...baseLayout,
+      ...(options?.layoutPatch || {}),
       showAnswerKey: false,
     },
     sections,

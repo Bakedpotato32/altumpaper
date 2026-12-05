@@ -221,7 +221,19 @@ export interface QuestionSection {
   questions: QuestionItem[];
 }
 
+export type TrueFalseStyle = 'box' | 'tf' | 'full' | 'none';
+export type NumberingMode = 'continuous' | 'per-section';
+export type QuestionPrefixStyle = 'auto' | 'Q' | 'num' | 'hi';
+export type McqColumnsMode = 'auto' | 1 | 2 | 4;
+
 export interface LayoutSettings {
+  tfStyle?: TrueFalseStyle;
+  showStudentStrip?: boolean;
+  showSectionMarks?: boolean;
+  showPtoFooter?: boolean;
+  numberingMode?: NumberingMode;
+  qPrefixStyle?: QuestionPrefixStyle;
+  mcqColumns?: McqColumnsMode;
   fontSize: number;
   lineHeight: number;
   marginMm: number;

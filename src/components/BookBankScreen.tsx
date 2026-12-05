@@ -29,7 +29,8 @@ import {
 } from '../lib/chapterBank';
 import type { ChapterSummary } from '../lib/chapterBank';
 import { hapticSuccess, hapticTap, hapticWarn } from '../lib/haptics';
-import { BOARD_PRESETS_2026, EXAM_PRESETS } from '../lib/presets';
+import { PaperBuilderWizard } from './PaperBuilderWizard';
+import type { WizardSchoolOption } from './PaperBuilderWizard';
 import type {
   BankQuestion,
   BlueprintRow,
@@ -43,6 +44,7 @@ import type {
 
 interface BookBankScreenProps {
   questionBank: BankQuestion[];
+  schools?: WizardSchoolOption[];
   customPresets: BoardPreset[];
   defaultMeta: PaperMeta;
   defaultLayout: LayoutSettings;
@@ -69,6 +71,7 @@ const TYPE_META: { type: QuestionType; label: string; defaultMarks: number }[] =
 
 export const BookBankScreen: React.FC<BookBankScreenProps> = ({
   questionBank,
+  schools = [],
   customPresets,
   defaultMeta,
   defaultLayout,
@@ -91,9 +94,8 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
   const [renamingChapter, setRenamingChapter] = useState<ChapterSummary | null>(null);
   const [renameText, setRenameText] = useState('');
 
-  // Sheets
-  const [showAutoSheet, setShowAutoSheet] = useState(false);
-  const [showManualSheet, setShowManualSheet] = useState(false);
+  // 2-Step Paper Builder Wizard mode
+  const [wizardMode, setWizardMode] = useState<'auto' | 'manual' | null>(null);
 
   // Auto-generator state
   const [autoRows, setAutoRows] = useState<BlueprintRow[]>([]);
@@ -173,9 +175,9 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
 
   useEffect(() => {
     onSheetToggle?.(
-      showAutoSheet || showManualSheet || Boolean(renamingChapter) || selectedKeys.length > 0
+      Boolean(wizardMode) || Boolean(renamingChapter) || selectedKeys.length > 0
     );
-  }, [showAutoSheet, showManualSheet, renamingChapter, selectedKeys.length, onSheetToggle]);
+  }, [wizardMode, renamingChapter, selectedKeys.length, onSheetToggle]);
 
   // Drop stale selections if chapters were renamed/deleted
   useEffect(() => {
@@ -202,27 +204,7 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
   const openAutoGenerator = () => {
     if (selectedChapters.length === 0) return;
     hapticTap();
-    const seeded: BlueprintRow[] = [];
-    TYPE_META.forEach((tm, idx) => {
-      const avail = availableByType[tm.type] || 0;
-      if (avail > 0) {
-        seeded.push({
-          id: `auto-${idx}`,
-          type: tm.type,
-          label: tm.label,
-          count: Math.min(avail, tm.type === 'long' ? 2 : tm.type === 'match' ? 1 : 4),
-          marksEach: tm.defaultMarks,
-        });
-      }
-    });
-    setAutoRows(seeded);
-    setActivePresetId(null);
-    setAutoExamName(defaultMeta.examName || 'Unit Test - 1');
-    setAutoTime(defaultMeta.time || '1 Hr');
-    setAutoReadingNote(false);
-    setAutoBalanceChapters(true);
-    setAutoOrForLong(false);
-    setShowAutoSheet(true);
+    setWizardMode('auto');
   };
 
   const applyPresetToAuto = (preset: BoardPreset) => {
@@ -276,10 +258,7 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
   const openManualPicker = () => {
     if (selectedChapters.length === 0) return;
     hapticTap();
-    setManualChapterFilter('ALL');
-    setManualTypeFilter('ALL');
-    setPickedIds([]);
-    setShowManualSheet(true);
+    setWizardMode('manual');
   };
 
   const togglePickedId = (id: string) => {
@@ -737,7 +716,7 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
       )}
 
       {/* ===== FLOATING MULTI-CHAPTER ACTION DOCK ===== */}
-      {selectedChapters.length > 0 && !showAutoSheet && !showManualSheet && !renamingChapter && (
+      {selectedChapters.length > 0 && !wizardMode && !renamingChapter && (
         <div className="no-print fixed bottom-3 inset-x-3 z-50 flex justify-center pointer-events-none">
           <div className="w-full max-w-lg glass-sheet rounded-[28px] p-3 space-y-2.5 shadow-2xl pointer-events-auto animate-sheet-up">
             <div className="flex items-center justify-between px-1">
@@ -827,479 +806,22 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
         </div>
       )}
 
-      {/* ===== BOTTOM SHEET: SMART OFFLINE AUTO-GENERATOR ===== */}
-      {showAutoSheet && (
-        <div
-          onClick={() => setShowAutoSheet(false)}
-          className="no-print fixed inset-0 z-[80] bg-slate-900/35 backdrop-blur-md flex items-end sm:items-center justify-center p-2 sm:p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="glass-sheet w-full max-w-lg rounded-[32px] flex flex-col max-h-[90vh] overflow-hidden animate-sheet-up"
-          >
-            <div className="p-4 pb-3 border-b border-slate-200/70 shrink-0 space-y-2">
-              <div className="w-10 h-1.5 rounded-full bg-slate-300/80 mx-auto" />
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <div className="w-9 h-9 rounded-2xl bg-gradient-to-br from-emerald-500 to-sky-500 text-white flex items-center justify-center">
-                    <Wand2 className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h3 className="text-base font-extrabold text-slate-900">
-                      Auto-Generate Offline Paper
-                    </h3>
-                    <p className="text-[11px] text-slate-500">
-                      {selectedChapters.length} chapter(s) • {selectedPool.length} available Qs
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowAutoSheet(false)}
-                  className="btn-bouncy w-8 h-8 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            <div className="p-4 space-y-3.5 overflow-y-auto flex-1">
-              <div className="space-y-1.5">
-                <span className="text-[11px] font-bold text-slate-500">
-                  Quick Exam Presets (Optional)
-                </span>
-                <div className="flex gap-1.5 overflow-x-auto pb-1">
-                  {allPresets.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => applyPresetToAuto(p)}
-                      className={`btn-bouncy shrink-0 px-3 py-1.5 rounded-full text-[11px] font-extrabold border ${
-                        activePresetId === p.id
-                          ? 'bg-slate-900 text-white border-slate-900'
-                          : 'bg-white text-slate-700 border-slate-200'
-                      }`}
-                    >
-                      {p.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                {autoRows.map((row) => {
-                  const avail = availableByType[row.type] || 0;
-                  return (
-                    <div
-                      key={row.id}
-                      className="p-2.5 rounded-2xl bg-white/90 border border-slate-200/80 space-y-2"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="text-xs font-extrabold text-slate-900">{row.label}</span>
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                              avail >= row.count
-                                ? 'bg-emerald-50 text-emerald-700'
-                                : 'bg-amber-50 text-amber-700'
-                            }`}
-                          >
-                            Avail: {avail}
-                          </span>
-                        </div>
-                        <span className="text-xs font-extrabold text-sky-700">
-                          ={row.count * row.marksEach}m
-                        </span>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2">
-                        <div className="flex items-center justify-between bg-slate-50 rounded-xl px-2 py-1 border border-slate-200/70">
-                          <span className="text-[10.5px] font-bold text-slate-500">Pick Qs</span>
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setAutoRows((prev) =>
-                                  prev.map((r) =>
-                                    r.id === row.id
-                                      ? { ...r, count: Math.max(0, r.count - 1) }
-                                      : r
-                                  )
-                                )
-                              }
-                              className="w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center"
-                            >
-                              <Minus className="w-3 h-3" />
-                            </button>
-                            <span className="w-6 text-center text-xs font-extrabold">
-                              {row.count}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setAutoRows((prev) =>
-                                  prev.map((r) =>
-                                    r.id === row.id
-                                      ? { ...r, count: Math.min(avail, r.count + 1) }
-                                      : r
-                                  )
-                                )
-                              }
-                              className="w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center"
-                            >
-                              <Plus className="w-3 h-3" />
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center justify-between bg-slate-50 rounded-xl px-2 py-1 border border-slate-200/70">
-                          <span className="text-[10.5px] font-bold text-slate-500">Marks ea</span>
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setAutoRows((prev) =>
-                                  prev.map((r) =>
-                                    r.id === row.id
-                                      ? {
-                                          ...r,
-                                          marksEach: Math.max(
-                                            0.5,
-                                            Number((r.marksEach - 0.5).toFixed(1))
-                                          ),
-                                        }
-                                      : r
-                                  )
-                                )
-                              }
-                              className="w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center"
-                            >
-                              <Minus className="w-3 h-3" />
-                            </button>
-                            <span className="w-6 text-center text-xs font-extrabold text-emerald-700">
-                              {row.marksEach}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setAutoRows((prev) =>
-                                  prev.map((r) =>
-                                    r.id === row.id
-                                      ? {
-                                          ...r,
-                                          marksEach: Number((r.marksEach + 0.5).toFixed(1)),
-                                        }
-                                      : r
-                                  )
-                                )
-                              }
-                              className="w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center"
-                            >
-                              <Plus className="w-3 h-3" />
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Exam Name */}
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-slate-500 ml-1">Exam Name</label>
-                <input
-                  type="text"
-                  value={autoExamName}
-                  onChange={(e) => setAutoExamName(e.target.value)}
-                  className="glass-input w-full rounded-xl px-3 py-2 text-xs font-bold"
-                />
-                <div className="flex gap-1.5 overflow-x-auto pb-0.5">
-                  {EXAM_PRESETS.map((ex) => (
-                    <button
-                      key={ex}
-                      type="button"
-                      onClick={() => setAutoExamName(ex)}
-                      className={`btn-bouncy shrink-0 px-2.5 py-1 rounded-full text-[10px] font-bold border ${
-                        autoExamName === ex
-                          ? 'bg-sky-500 text-white border-sky-500'
-                          : 'bg-white text-slate-600 border-slate-200'
-                      }`}
-                    >
-                      {ex}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Multi-Chapter Smart Options */}
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setAutoBalanceChapters(!autoBalanceChapters)}
-                  className={`btn-bouncy py-2 px-2.5 rounded-xl text-[11px] font-extrabold border text-left ${
-                    autoBalanceChapters
-                      ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
-                      : 'bg-white border-slate-200 text-slate-600'
-                  }`}
-                >
-                  Even Chapter Mix: {autoBalanceChapters ? 'ON' : 'OFF'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAutoOrForLong(!autoOrForLong)}
-                  className={`btn-bouncy py-2 px-2.5 rounded-xl text-[11px] font-extrabold border text-left ${
-                    autoOrForLong
-                      ? 'bg-pink-50 border-pink-300 text-pink-900'
-                      : 'bg-white border-slate-200 text-slate-600'
-                  }`}
-                >
-                  Auto OR (Long Q): {autoOrForLong ? 'ON' : 'OFF'}
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="text-[11px] font-bold text-slate-500 ml-1">Exam Time</label>
-                  <input
-                    type="text"
-                    value={autoTime}
-                    onChange={(e) => setAutoTime(e.target.value)}
-                    className="glass-input w-full rounded-xl px-3 py-2 text-xs font-bold mt-0.5"
-                  />
-                </div>
-                <div className="flex items-end">
-                  <button
-                    type="button"
-                    onClick={() => setAutoReadingNote(!autoReadingNote)}
-                    className={`btn-bouncy w-full py-2 rounded-xl text-[11px] font-extrabold border ${
-                      autoReadingNote
-                        ? 'bg-amber-500 text-white border-amber-500'
-                        : 'bg-white text-slate-600 border-slate-200'
-                    }`}
-                  >
-                    +15m Reading {autoReadingNote ? 'ON' : 'OFF'}
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div className="p-3.5 border-t border-slate-200/70 bg-white/85 shrink-0 flex items-center justify-between gap-3">
-              <div>
-                <div className="text-xs font-extrabold text-slate-900">
-                  {autoTotalQs} Qs • {autoTotalMarks} Marks
-                </div>
-                <div className="text-[10px] font-bold text-slate-500">
-                  Prioritizes fresh unused Qs
-                </div>
-              </div>
-              <button
-                type="button"
-                disabled={autoTotalQs === 0}
-                onClick={handleRunAutoGenerate}
-                className="btn-bouncy px-5 py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-sky-500 disabled:opacity-40 text-white text-xs font-extrabold shadow-md flex items-center gap-1.5"
-              >
-                <Sparkles className="w-4 h-4" /> Generate A4 Paper
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ===== BOTTOM SHEET: MANUAL CHECKBOX PICKER ===== */}
-      {showManualSheet && (
-        <div
-          onClick={() => setShowManualSheet(false)}
-          className="no-print fixed inset-0 z-[80] bg-slate-900/35 backdrop-blur-md flex items-end sm:items-center justify-center p-2 sm:p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="glass-sheet w-full max-w-lg rounded-[32px] flex flex-col max-h-[90vh] overflow-hidden animate-sheet-up"
-          >
-            <div className="p-4 pb-3 border-b border-slate-200/70 shrink-0 space-y-2.5">
-              <div className="w-10 h-1.5 rounded-full bg-slate-300/80 mx-auto" />
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-base font-extrabold text-slate-900">
-                    Pick Exact Questions
-                  </h3>
-                  <p className="text-[11px] text-slate-500">
-                    Tap any question to include it in your A4 paper
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowManualSheet(false)}
-                  className="btn-bouncy w-8 h-8 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Chapter Filter Pills (when multiple chapters selected) */}
-              {selectedChapters.length > 1 && (
-                <div className="flex gap-1.5 overflow-x-auto pb-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setManualChapterFilter('ALL')}
-                    className={`btn-bouncy shrink-0 px-3 py-1 rounded-full text-[11px] font-extrabold border ${
-                      manualChapterFilter === 'ALL'
-                        ? 'bg-emerald-600 text-white border-emerald-600'
-                        : 'bg-white text-slate-600 border-slate-200'
-                    }`}
-                  >
-                    All {selectedChapters.length} Ch
-                  </button>
-                  {selectedChapters.map((ch) => (
-                    <button
-                      key={ch.key}
-                      type="button"
-                      onClick={() => setManualChapterFilter(ch.chapter)}
-                      className={`btn-bouncy shrink-0 px-3 py-1 rounded-full text-[11px] font-bold border max-w-[140px] truncate ${
-                        manualChapterFilter === ch.chapter
-                          ? 'bg-emerald-600 text-white border-emerald-600'
-                          : 'bg-white text-slate-600 border-slate-200'
-                      }`}
-                    >
-                      {ch.chapter} ({ch.totalQuestions})
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {/* Live Per-Chapter Pick Breakdown */}
-              {manualPickedByChapter.length > 0 && selectedChapters.length > 1 && (
-                <div className="flex items-center gap-1 overflow-x-auto text-[10px] font-extrabold text-emerald-800">
-                  <span className="shrink-0 text-slate-500">Picked:</span>
-                  {manualPickedByChapter.map(([chName, cnt]) => (
-                    <span
-                      key={chName}
-                      className="shrink-0 px-2 py-0.5 rounded-full bg-emerald-100 border border-emerald-200 max-w-[120px] truncate"
-                    >
-                      {chName}: {cnt}
-                    </span>
-                  ))}
-                </div>
-              )}
-
-              <div className="flex gap-1.5 overflow-x-auto pb-0.5">
-                <button
-                  type="button"
-                  onClick={() => setManualTypeFilter('ALL')}
-                  className={`btn-bouncy shrink-0 px-3 py-1 rounded-full text-[11px] font-extrabold border ${
-                    manualTypeFilter === 'ALL'
-                      ? 'bg-slate-900 text-white border-slate-900'
-                      : 'bg-white text-slate-600 border-slate-200'
-                  }`}
-                >
-                  All ({selectedPool.length})
-                </button>
-                {TYPE_META.filter((tm) => (availableByType[tm.type] || 0) > 0).map((tm) => (
-                  <button
-                    key={tm.type}
-                    type="button"
-                    onClick={() => setManualTypeFilter(tm.type)}
-                    className={`btn-bouncy shrink-0 px-3 py-1 rounded-full text-[11px] font-bold border ${
-                      manualTypeFilter === tm.type
-                        ? 'bg-sky-500 text-white border-sky-500'
-                        : 'bg-white text-slate-600 border-slate-200'
-                    }`}
-                  >
-                    {tm.label} ({availableByType[tm.type]})
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="p-3.5 space-y-2 overflow-y-auto flex-1">
-              {manualFilteredPool.map((entry) => {
-                const checked = pickedIds.includes(entry.id);
-                const hasVisual = Boolean(
-                  entry.question.diagram ||
-                    entry.question.mathVisual ||
-                    entry.question.figureBox ||
-                    entry.question.graphGrid
-                );
-                return (
-                  <div
-                    key={entry.id}
-                    onClick={() => togglePickedId(entry.id)}
-                    className={`btn-bouncy cursor-pointer p-3 rounded-2xl border transition-all flex items-start gap-2.5 ${
-                      checked
-                        ? 'bg-emerald-50 border-emerald-400 shadow-sm'
-                        : 'bg-white/90 border-slate-200/80'
-                    }`}
-                  >
-                    <div className="pt-0.5 shrink-0">
-                      {checked ? (
-                        <CheckSquare className="w-4 h-4 text-emerald-600" />
-                      ) : (
-                        <Square className="w-4 h-4 text-slate-300" />
-                      )}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap mb-1">
-                        <span className="px-1.5 py-0.5 rounded bg-slate-900 text-white text-[9.5px] font-extrabold uppercase">
-                          {entry.question.type}
-                        </span>
-                        <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9.5px] font-extrabold">
-                          {entry.question.marks}m
-                        </span>
-                        <span className="text-[10px] font-bold text-slate-500 truncate">
-                          {entry.chapter || 'General'}
-                        </span>
-                        {hasVisual && (
-                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[9.5px] font-bold">
-                            <ImageIcon className="w-2.5 h-2.5" /> Visual
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs font-semibold text-slate-800 line-clamp-2 leading-snug">
-                        {entry.question.text || '(No text)'}
-                      </p>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="p-3.5 border-t border-slate-200/70 bg-white/85 shrink-0 flex items-center justify-between gap-3">
-              <div>
-                <div className="text-xs font-extrabold text-slate-900">
-                  {pickedIds.length} Q{pickedIds.length === 1 ? '' : 's'} • {manualPickedMarks} Marks
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const visibleIds = manualFilteredPool.map((e) => e.id);
-                    const allVisPicked =
-                      visibleIds.length > 0 && visibleIds.every((id) => pickedIds.includes(id));
-                    if (allVisPicked) {
-                      setPickedIds((prev) => prev.filter((id) => !visibleIds.includes(id)));
-                    } else {
-                      setPickedIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
-                    }
-                  }}
-                  className="text-[10.5px] font-extrabold text-sky-600"
-                >
-                  {manualFilteredPool.length > 0 &&
-                  manualFilteredPool.every((e) => pickedIds.includes(e.id))
-                    ? 'Unselect Visible'
-                    : 'Select Visible'}
-                </button>
-              </div>
-              <button
-                type="button"
-                disabled={pickedIds.length === 0}
-                onClick={handleBuildManualPaper}
-                className="btn-bouncy px-5 py-3 rounded-2xl bg-slate-900 disabled:opacity-40 text-white text-xs font-extrabold shadow-md flex items-center gap-1.5"
-              >
-                <Check className="w-4 h-4" /> Build A4 Paper
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* ===== 2-STEP OFFLINE PAPER BUILDER WIZARD ===== */}
+      <PaperBuilderWizard
+        mode={wizardMode}
+        selectedChapters={selectedChapters}
+        schools={schools}
+        customPresets={customPresets}
+        defaultMeta={defaultMeta}
+        defaultLayout={defaultLayout}
+        onClose={() => setWizardMode(null)}
+        onComplete={(paper, usedIds, note) => {
+          setWizardMode(null);
+          setSelectedKeys([]);
+          onBuildPaperFromBank(paper, usedIds, note);
+        }}
+        onToast={onToast}
+      />
     </div>
   );
 };

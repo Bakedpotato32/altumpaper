@@ -65,7 +65,17 @@ import {
 import { FigureDock } from './FigureDock';
 import type { FigureKind } from './FigureDock';
 import { InteractiveFigure } from './InteractiveFigure';
+import { HelpBoxModal } from './HelpBoxModal';
 import { MathText } from './MathText';
+import { PrintPolishSheet } from './PrintPolishSheet';
+import {
+  buildFillWordBankFromSection,
+  formatMarksValue,
+  formatQuestionPrefix,
+  formatSectionMarksFormula,
+  getMcqGridClass,
+  shuffleMatchColumnB,
+} from '../lib/paperHelpers';
 import { FigureBoxView, MathVisualSvg } from './MathVisualSvg';
 import { OmrSheetModal } from './OmrSheetModal';
 import { PreflightModal } from './PreflightModal';
@@ -188,12 +198,113 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   const pageCardRefs = useRef<(HTMLDivElement | null)[]>([]);
   const [activePageIdx, setActivePageIdx] = useState(0);
   const [compactToolbar, setCompactToolbar] = useState(false);
+  const [showPolishSheet, setShowPolishSheet] = useState(false);
+  const [helpBoxSectionId, setHelpBoxSectionId] = useState<string | null>(null);
   const [editingChapterTitle, setEditingChapterTitle] = useState(false);
   const [chapterTitleDraft, setChapterTitleDraft] = useState('');
   const [pages, setPages] = useState<number[][]>([[]]);
   const [oversizedIssues, setOversizedIssues] = useState<PreflightIssue[]>([]);
 
   const actualMarks = calculatePaperMarks(paper);
+
+  const qNumberMap = useMemo(() => {
+    const map: Record<string, number> = {};
+    let counter = 1;
+    paper.sections.forEach((sec) => {
+      if (paper.layout.numberingMode === 'per-section') counter = 1;
+      sec.questions.forEach((q) => {
+        map[q.id] = counter;
+        counter += 1;
+      });
+    });
+    return map;
+  }, [paper.sections, paper.layout.numberingMode]);
+
+  const handleSetSectionMarks = (secId: string, marks: number) => {
+    onUpdatePaper((prev) => ({
+      ...prev,
+      sections: prev.sections.map((sec) =>
+        sec.id === secId
+          ? { ...sec, questions: sec.questions.map((q) => ({ ...q, marks })) }
+          : sec
+      ),
+    }));
+    onToast('Set all questions in section to ' + formatMarksValue(marks) + 'm');
+  };
+  const hasFillSections = paper.sections.some((sec) =>
+    sec.questions.some((q) => q.type === 'fill')
+  );
+  const hasMatchQuestions = paper.sections.some((sec) =>
+    sec.questions.some((q) => q.type === 'match' && (q.matchPairs?.length || 0) >= 2)
+  );
+  const activeHelpBoxSection = helpBoxSectionId
+    ? paper.sections.find((sec) => sec.id === helpBoxSectionId) || null
+    : null;
+
+  const handleSaveSectionWordBank = (secId: string, words: string[] | undefined) => {
+    onUpdatePaper((prev) => ({
+      ...prev,
+      sections: prev.sections.map((sec) =>
+        sec.id === secId ? { ...sec, wordBank: words } : sec
+      ),
+    }));
+  };
+
+  const handleAutoFillHelpBoxes = () => {
+    let updated = 0;
+    onUpdatePaper((prev) => ({
+      ...prev,
+      sections: prev.sections.map((sec) => {
+        if (!sec.questions.some((q) => q.type === 'fill')) return sec;
+        const wb = buildFillWordBankFromSection(sec);
+        if (wb.length === 0) return sec;
+        updated += 1;
+        return { ...sec, wordBank: wb };
+      }),
+    }));
+    onToast(
+      updated > 0
+        ? `Generated shuffled Help Box for ${updated} Fill section(s)!`
+        : 'Add answers to Fill questions first to auto-build a Help Box.'
+    );
+  };
+
+  const handleShuffleSingleMatch = (secId: string, qId: string) => {
+    onUpdatePaper((prev) => ({
+      ...prev,
+      sections: prev.sections.map((sec) =>
+        sec.id === secId
+          ? {
+              ...sec,
+              questions: sec.questions.map((q) =>
+                q.id === qId && q.matchPairs && q.matchPairs.length >= 2
+                  ? { ...q, matchPairs: shuffleMatchColumnB(q.matchPairs) }
+                  : q
+              ),
+            }
+          : sec
+      ),
+    }));
+    onToast('Shuffled Column B!');
+  };
+
+  const handleShuffleAllMatches = () => {
+    let count = 0;
+    onUpdatePaper((prev) => ({
+      ...prev,
+      sections: prev.sections.map((sec) => ({
+        ...sec,
+        questions: sec.questions.map((q) => {
+          if (q.type === 'match' && q.matchPairs && q.matchPairs.length >= 2) {
+            count += 1;
+            return { ...q, matchPairs: shuffleMatchColumnB(q.matchPairs) };
+          }
+          return q;
+        }),
+      })),
+    }));
+    onToast(count > 0 ? `Shuffled Column B on ${count} Match question(s)!` : 'No Match questions found.');
+  };
   const reviewCtx = paper.reviewContext;
   const isReviewMode = Boolean(reviewCtx);
   const reviewStats = useMemo(() => {
@@ -1109,8 +1220,8 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
             className="grid grid-cols-3 border border-black mt-2 font-bold text-center"
             style={{ fontSize: `${Math.max(8.5, layout.fontSize - 0.5)}pt` }}
           >
-            <div className="border-r border-black py-0.5 px-1">Class: {meta.className}</div>
-            <div className="border-r border-black py-0.5 px-1">Subject: {meta.subject}</div>
+            <div className="border-r border-black py-0.5 px-1">{isHi ? 'कक्षा: ' : 'Class: '}{meta.className}</div>
+            <div className="border-r border-black py-0.5 px-1">{isHi ? 'विषय: ' : 'Subject: '}{meta.subject}</div>
             <div className="py-0.5 px-1">
               Time: {meta.time} | M.M.: {meta.maxMarks}
             </div>
@@ -1151,10 +1262,10 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
             className="flex items-center justify-between border-t border-black mt-1 pt-0.5 font-bold"
             style={{ fontSize: `${Math.max(8, layout.fontSize - 0.8)}pt` }}
           >
-            <span>Class: {meta.className}</span>
+            <span>{isHi ? 'कक्षा: ' : 'Class: '}{meta.className}</span>
             <span>Sub: {meta.subject}</span>
-            <span>Time: {meta.time}</span>
-            <span>M.M.: {meta.maxMarks}</span>
+            <span>{isHi ? 'समय: ' : 'Time: '}{meta.time}</span>
+            <span>{isHi ? 'पूर्णांक: ' : 'M.M.: '}{meta.maxMarks}</span>
           </div>
           {renderStudentStrip()}
         </div>
@@ -1215,10 +1326,10 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
           className="grid grid-cols-3 gap-2 border-t border-black mt-2 pt-1.5 font-bold"
           style={{ fontSize: `${Math.max(8.5, layout.fontSize - 0.5)}pt` }}
         >
-          <div className="text-left">Class: {meta.className}</div>
-          <div className="text-center">Subject: {meta.subject}</div>
+          <div className="text-left">{isHi ? 'कक्षा: ' : 'Class: '}{meta.className}</div>
+          <div className="text-center">{isHi ? 'विषय: ' : 'Subject: '}{meta.subject}</div>
           <div className="text-right">
-            M.M.: {meta.maxMarks} | Time: {meta.time}
+            M.M.: {meta.maxMarks} | {isHi ? 'समय: ' : 'Time: '}{meta.time}
           </div>
         </div>
 
@@ -1306,7 +1417,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
       const { q, globalQNum } = blk;
       return (
         <div className="q-block flex items-start gap-2 pb-1">
-          <span className="font-bold shrink-0">Q{globalQNum}.</span>
+          <span className="font-bold shrink-0">{formatQuestionPrefix(qNumberMap[q.id] ?? (globalQNum), paper.meta.language, paper.layout.qPrefixStyle)}</span>
           <div className="flex-1">
             <div>
               {q.answer ? <MathText text={q.answer} /> : <span className="italic">(No answer saved)</span>}
@@ -1322,7 +1433,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               </div>
             )}
           </div>
-          {layout.showMarksBadge && <span className="font-bold shrink-0">[{q.marks}]</span>}
+          {layout.showMarksBadge && <span className="font-bold shrink-0">[{formatMarksValue(q.marks)}]</span>}
         </div>
       );
     }
@@ -1399,7 +1510,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               style={{ fontSize: `${Math.max(8.5, layout.fontSize - 0.5)}pt` }}
             >
               <span className="font-bold uppercase mr-2">
-                {isHi ? 'संकेत बॉक्स:' : 'Help Box:'}
+                {isHi ? 'सहायता पेटी:' : 'Help Box:'}
               </span>
               <span className="font-semibold">{sec.wordBank!.join('   |   ')}</span>
             </div>
@@ -1427,7 +1538,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                 className="flex items-center gap-1.5"
                 style={{ fontSize: `${Math.max(7.5, layout.fontSize - 2)}pt` }}
               >
-                <span className="font-bold w-6 shrink-0">Q{qNum}.</span>
+                <span className="font-bold w-6 shrink-0">{formatQuestionPrefix(qNumberMap[q.id] ?? (qNum), paper.meta.language, paper.layout.qPrefixStyle)}</span>
                 <div className="flex items-center gap-1">
                   {['A', 'B', 'C', 'D'].map((lbl) => (
                     <span
@@ -1592,7 +1703,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         }`}
       >
         <div className="flex items-start gap-1.5">
-          <span className="font-bold shrink-0">Q{globalQNum}.</span>
+          <span className="font-bold shrink-0">{formatQuestionPrefix(qNumberMap[q.id] ?? (globalQNum), paper.meta.language, paper.layout.qPrefixStyle)}</span>
           <div className="flex-1 min-w-0">
             {isInlineEditing ? (
               <div onClick={(e) => e.stopPropagation()} className="space-y-1.5">
@@ -1693,7 +1804,30 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                 {q.text && (
                   <div>
                     <MathText text={q.text} />
-                    {q.type === 'tf' && <span className="font-bold ml-2">[ True / False ]</span>}
+                    {q.type === 'tf' && (() => {
+                      const tfMode = paper.layout.tfStyle || 'full';
+                      if (tfMode === 'none') return null;
+                      if (tfMode === 'box') {
+                        return (
+                          <span
+                            className="float-right ml-2 mt-[1pt] w-[13pt] h-[13pt] border-[1.2pt] border-black bg-white inline-block"
+                            aria-label="True/False box"
+                          />
+                        );
+                      }
+                      if (tfMode === 'tf') {
+                        return (
+                          <span className="font-bold ml-2">
+                            {paper.meta.language === 'hi' ? '[ स / अ ]' : '[ T / F ]'}
+                          </span>
+                        );
+                      }
+                      return (
+                        <span className="font-bold ml-2">
+                          {paper.meta.language === 'hi' ? '[ सत्य / असत्य ]' : '[ True / False ]'}
+                        </span>
+                      );
+                    })()}
                     {isReviewMode && !isStatic && q.bankId && (
                       <span className="no-print inline-flex items-center gap-0.5 ml-1.5 px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[7.5pt] font-extrabold align-middle">
                         ✓ Banked
@@ -1932,7 +2066,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                 className="w-11 bg-white border border-emerald-500 rounded px-1 py-0.5 text-center font-bold shrink-0"
               />
             ) : (
-              <span className="font-bold shrink-0 pl-1">[{q.marks}]</span>
+              <span className="font-bold shrink-0 pl-1">[{formatMarksValue(q.marks)}]</span>
             ))}
         </div>
       </div>
@@ -2364,6 +2498,18 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         )}
 
         <div className="liquid-surface rounded-[24px] p-2.5 space-y-2 shadow-lg shadow-slate-900/5">
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap();
+                setShowPolishSheet(true);
+              }}
+              className="btn-bouncy px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10.5px] font-extrabold flex items-center gap-1"
+            >
+              <Sparkles className="w-3 h-3 text-emerald-600" /> T/F Box &amp; Polish
+            </button>
+          </div>
           {/* Row 1: Always-Visible Compact Strip */}
           <div className="flex items-center justify-between gap-1.5">
             <div className="flex items-center gap-1 min-w-0">
@@ -2761,7 +2907,40 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               </button>
             </div>
 
-            <div className={`grid ${!isReviewMode && onSwapFromBank ? 'grid-cols-3' : 'grid-cols-2'} gap-2`}>
+            {/* Contextual 1-Tap Action for Match / Fill Questions */}
+            {activeSelection.q.type === 'match' &&
+              (activeSelection.q.matchPairs?.length || 0) >= 2 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticSuccess();
+                    handleShuffleSingleMatch(activeSelection.sec.id, activeSelection.q.id);
+                  }}
+                  className="btn-bouncy w-full py-2 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-extrabold flex items-center justify-center gap-1.5"
+                >
+                  <Shuffle className="w-3.5 h-3.5 text-amber-600" /> Shuffle Column B (Mix Answers)
+                </button>
+              )}
+
+            {activeSelection.q.type === 'fill' && (
+              <button
+                type="button"
+                onClick={() => {
+                  hapticTap();
+                  const sId = activeSelection.sec.id;
+                  clearSelection();
+                  setHelpBoxSectionId(sId);
+                }}
+                className="btn-bouncy w-full py-2 rounded-2xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-extrabold flex items-center justify-center gap-1.5"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
+                {activeSelection.sec.wordBank && activeSelection.sec.wordBank.length > 0
+                  ? 'Edit Section Help Box (Word Bank)'
+                  : '+ Add Section Help Box (Word Bank)'}
+              </button>
+            )}
+
+                        <div className={`grid ${!isReviewMode && onSwapFromBank ? 'grid-cols-3' : 'grid-cols-2'} gap-2`}>
               <button
                 type="button"
                 onClick={() => {
@@ -2856,7 +3035,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className={`grid ${getMcqGridClass(q.options, paper.layout.mcqColumns)} gap-2`}>
               <button
                 type="button"
                 onClick={() => addQuestionToSection(activeSection.sec.id)}
@@ -3540,6 +3719,25 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         paper={paper}
         onClose={() => setShowReorder(false)}
         onChangePaper={onChangePaper}
+      />
+    
+      <HelpBoxModal
+        section={activeHelpBoxSection}
+        onClose={() => setHelpBoxSectionId(null)}
+        onSaveWordBank={handleSaveSectionWordBank}
+      />
+
+      <PrintPolishSheet
+        isOpen={showPolishSheet}
+        layout={paper.layout}
+        sections={paper.sections}
+        hasFillSections={hasFillSections}
+        hasMatchQuestions={hasMatchQuestions}
+        onClose={() => setShowPolishSheet(false)}
+        onUpdateLayout={onUpdateLayout}
+        onAutoFillHelpBoxes={handleAutoFillHelpBoxes}
+        onShuffleAllMatches={handleShuffleAllMatches}
+        onSetSectionMarks={handleSetSectionMarks}
       />
     </div>
   );

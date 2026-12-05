@@ -832,6 +832,7 @@ export default function App() {
         {activeTab === 'bank' && (
           <>
             <BookBankScreen
+              schools={schools}
               questionBank={questionBank}
               customPresets={customPresets}
               defaultMeta={paper.meta}
