@@ -205,6 +205,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   const [pages, setPages] = useState<number[][]>([[]]);
   const [oversizedIssues, setOversizedIssues] = useState<PreflightIssue[]>([]);
 
+  const onUpdatePaper = (updater: (prev: ExamPaper) => ExamPaper) => onChangePaper(updater(paper));
   const actualMarks = calculatePaperMarks(paper);
 
   const qNumberMap = useMemo(() => {
@@ -3035,7 +3036,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               </button>
             </div>
 
-            <div className={`grid ${getMcqGridClass(q.options, paper.layout.mcqColumns)} gap-2`}>
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => addQuestionToSection(activeSection.sec.id)}
@@ -3734,7 +3735,12 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         hasFillSections={hasFillSections}
         hasMatchQuestions={hasMatchQuestions}
         onClose={() => setShowPolishSheet(false)}
-        onUpdateLayout={onUpdateLayout}
+        onUpdateLayout={(patch) =>
+          onUpdatePaper((prev) => ({
+            ...prev,
+            layout: { ...prev.layout, ...patch },
+          }))
+        }
         onAutoFillHelpBoxes={handleAutoFillHelpBoxes}
         onShuffleAllMatches={handleShuffleAllMatches}
         onSetSectionMarks={handleSetSectionMarks}

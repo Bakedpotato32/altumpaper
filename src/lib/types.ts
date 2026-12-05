@@ -204,7 +204,11 @@ export interface QuestionItem {
 }
 
 export interface BankQuestion {
-  bankId: string;
+  id: string;
+  chapter?: string;
+  language?: Language;
+  lastUsedAt?: number;
+  bankId?: string;
   className: string;
   subject: string;
   savedAt: number;
@@ -233,13 +237,12 @@ export interface LayoutSettings {
   showPtoFooter?: boolean;
   numberingMode?: NumberingMode;
   qPrefixStyle?: QuestionPrefixStyle;
-  mcqColumns?: McqColumnsMode;
   fontSize: number;
   lineHeight: number;
   marginMm: number;
   columns: 1 | 2;
   twoUp: boolean;
-  mcqColumns: 1 | 2 | 4;
+  mcqColumns: McqColumnsMode;
   fontFamily: 'sans' | 'serif';
   headerStyle?: HeaderStyle;
   worksheetMode?: boolean;

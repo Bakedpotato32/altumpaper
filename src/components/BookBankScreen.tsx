@@ -7,13 +7,10 @@ import {
   ChevronRight,
   Edit3,
   FolderDown,
-  Image as ImageIcon,
   ListChecks,
-  Minus,
   PenLine,
   Plus,
   Search,
-  Sparkles,
   Square,
   Trash2,
   Upload,
@@ -21,19 +18,14 @@ import {
   X,
 } from 'lucide-react';
 import {
-  buildPaperFromSelectedBankItems,
   buildReviewPaperFromChapterSummary,
   exportChapterPackToDownloads,
-  generateAutoPaperFromBank,
   getBankBookSummaries,
 } from '../lib/chapterBank';
 import type { ChapterSummary } from '../lib/chapterBank';
 import { hapticSuccess, hapticTap, hapticWarn } from '../lib/haptics';
-import { PaperBuilderWizard } from './PaperBuilderWizard';
-import type { WizardSchoolOption } from './PaperBuilderWizard';
 import type {
   BankQuestion,
-  BlueprintRow,
   BoardPreset,
   ChapterReviewContext,
   ExamPaper,
@@ -41,6 +33,8 @@ import type {
   PaperMeta,
   QuestionType,
 } from '../lib/types';
+import { PaperBuilderWizard } from './PaperBuilderWizard';
+import type { WizardSchoolOption } from './PaperBuilderWizard';
 
 interface BookBankScreenProps {
   questionBank: BankQuestion[];
@@ -58,15 +52,15 @@ interface BookBankScreenProps {
   onToast: (msg: string) => void;
 }
 
-const TYPE_META: { type: QuestionType; label: string; defaultMarks: number }[] = [
-  { type: 'mcq', label: 'MCQ', defaultMarks: 1 },
-  { type: 'fill', label: 'Fill Blanks', defaultMarks: 1 },
-  { type: 'tf', label: 'True / False', defaultMarks: 1 },
-  { type: 'match', label: 'Match', defaultMarks: 4 },
-  { type: 'assertion', label: 'Assertion', defaultMarks: 1 },
-  { type: 'short', label: 'Short Q', defaultMarks: 2 },
-  { type: 'long', label: 'Long Q', defaultMarks: 5 },
-  { type: 'passage', label: 'Passage', defaultMarks: 4 },
+const TYPE_META: { type: QuestionType; label: string }[] = [
+  { type: 'mcq', label: 'MCQ' },
+  { type: 'fill', label: 'Fill Blanks' },
+  { type: 'tf', label: 'True / False' },
+  { type: 'match', label: 'Match' },
+  { type: 'assertion', label: 'Assertion' },
+  { type: 'short', label: 'Short Q' },
+  { type: 'long', label: 'Long Q' },
+  { type: 'passage', label: 'Passage' },
 ];
 
 export const BookBankScreen: React.FC<BookBankScreenProps> = ({
@@ -84,32 +78,14 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
   onSheetToggle,
   onToast,
 }) => {
-  // Level 1 (null = Bookshelf) vs Level 2 (activeBookKey = Inside a Subject Book)
   const [activeBookKey, setActiveBookKey] = useState<string | null>(null);
   const [classFilter, setClassFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
 
-  // Rename Chapter modal state
   const [renamingChapter, setRenamingChapter] = useState<ChapterSummary | null>(null);
   const [renameText, setRenameText] = useState('');
-
-  // 2-Step Paper Builder Wizard mode
   const [wizardMode, setWizardMode] = useState<'auto' | 'manual' | null>(null);
-
-  // Auto-generator state
-  const [autoRows, setAutoRows] = useState<BlueprintRow[]>([]);
-  const [autoExamName, setAutoExamName] = useState(defaultMeta.examName || 'Unit Test - 1');
-  const [autoTime, setAutoTime] = useState(defaultMeta.time || '1 Hr');
-  const [autoReadingNote, setAutoReadingNote] = useState(false);
-  const [autoBalanceChapters, setAutoBalanceChapters] = useState(true);
-  const [autoOrForLong, setAutoOrForLong] = useState(false);
-  const [activePresetId, setActivePresetId] = useState<string | null>(null);
-
-  // Manual picker state
-  const [manualChapterFilter, setManualChapterFilter] = useState<string>('ALL');
-  const [manualTypeFilter, setManualTypeFilter] = useState<QuestionType | 'ALL'>('ALL');
-  const [pickedIds, setPickedIds] = useState<string[]>([]);
 
   const books = useMemo(() => getBankBookSummaries(questionBank), [questionBank]);
   const totalChaptersCount = useMemo(
@@ -122,7 +98,6 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
     [books, activeBookKey]
   );
 
-  // If the active book was emptied/deleted, return to Bookshelf
   useEffect(() => {
     if (activeBookKey && !activeBook) {
       setActiveBookKey(null);
@@ -160,26 +135,12 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
     [selectedChapters]
   );
 
-  const availableByType = useMemo(() => {
-    const counts: Partial<Record<QuestionType, number>> = {};
-    selectedPool.forEach((it) => {
-      counts[it.question.type] = (counts[it.question.type] || 0) + 1;
-    });
-    return counts;
-  }, [selectedPool]);
-
-  const allPresets = useMemo(
-    () => [...BOARD_PRESETS_2026, ...(Array.isArray(customPresets) ? customPresets : [])],
-    [customPresets]
-  );
-
   useEffect(() => {
     onSheetToggle?.(
       Boolean(wizardMode) || Boolean(renamingChapter) || selectedKeys.length > 0
     );
   }, [wizardMode, renamingChapter, selectedKeys.length, onSheetToggle]);
 
-  // Drop stale selections if chapters were renamed/deleted
   useEffect(() => {
     const valid = new Set(activeBookChapters.map((c) => c.key));
     setSelectedKeys((prev) => {
@@ -201,91 +162,11 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
     setActiveBookKey(bookKey);
   };
 
-  const openAutoGenerator = () => {
-    if (selectedChapters.length === 0) return;
-    hapticTap();
-    setWizardMode('auto');
-  };
-
-  const applyPresetToAuto = (preset: BoardPreset) => {
-    hapticTap();
-    if (activePresetId === preset.id) {
-      setActivePresetId(null);
-      return;
-    }
-    setActivePresetId(preset.id);
-    setAutoTime(preset.time);
-    setAutoReadingNote(Boolean(preset.readingTimeNote));
-    setAutoRows(
-      preset.rows.map((r, i) => ({
-        ...r,
-        id: `preset-${Date.now()}-${i}`,
-        count: Math.min(r.count, availableByType[r.type] || r.count),
-      }))
-    );
-  };
-
-  const handleRunAutoGenerate = () => {
-    const totalMarks = autoRows.reduce((s, r) => s + r.count * r.marksEach, 0);
-    const res = generateAutoPaperFromBank(
-      selectedChapters,
-      autoRows,
-      defaultMeta,
-      defaultLayout,
-      {
-        maxMarks: totalMarks,
-        time: autoTime,
-        readingTimeNote: autoReadingNote,
-        examName: autoExamName,
-        balanceChapters: autoBalanceChapters,
-        autoOrForLong,
-      }
-    );
-    if (res.error || !res.paper) {
-      onToast(res.error || 'Could not generate paper.');
-      return;
-    }
-    hapticSuccess();
-    setShowAutoSheet(false);
-    setSelectedKeys([]);
-    const note =
-      res.shortfallNotes.length > 0
-        ? `Generated offline paper (${res.shortfallNotes.join(', ')})`
-        : `Generated offline paper (${res.usedBankIds.length} Qs • ${totalMarks}m)!`;
-    onBuildPaperFromBank(res.paper, res.usedBankIds, note);
-  };
-
-  const openManualPicker = () => {
-    if (selectedChapters.length === 0) return;
-    hapticTap();
-    setWizardMode('manual');
-  };
-
-  const togglePickedId = (id: string) => {
-    hapticTap();
-    setPickedIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-    );
-  };
-
-  const handleBuildManualPaper = () => {
-    const chosen = selectedPool.filter((e) => pickedIds.includes(e.id));
-    const res = buildPaperFromSelectedBankItems(chosen, defaultMeta, defaultLayout);
-    if (res.error || !res.paper) {
-      onToast(res.error || 'Pick at least one question.');
-      return;
-    }
-    hapticSuccess();
-    setShowManualSheet(false);
-    setSelectedKeys([]);
-    onBuildPaperFromBank(
-      res.paper,
-      res.usedBankIds,
-      `Built custom paper (${chosen.length} Qs • ${res.paper.meta.maxMarks}m)!`
-    );
-  };
-
-  const handleExportPack = async (items: BankQuestion[], label: string, e?: React.MouseEvent) => {
+  const handleExportPack = async (
+    items: BankQuestion[],
+    label: string,
+    e?: React.MouseEvent
+  ) => {
     e?.stopPropagation();
     hapticTap();
     try {
@@ -301,9 +182,7 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = () => {
-      onImportChapterPack(String(reader.result || ''));
-    };
+    reader.onload = () => onImportChapterPack(String(reader.result || ''));
     reader.readAsText(file);
     e.target.value = '';
   };
@@ -316,45 +195,8 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
     setRenameText('');
   };
 
-  const autoTotalMarks = autoRows.reduce((s, r) => s + r.count * r.marksEach, 0);
-  const autoTotalQs = autoRows.reduce((s, r) => s + r.count, 0);
-
-  const manualFilteredPool = useMemo(
-    () =>
-      selectedPool.filter((e) => {
-        if (manualChapterFilter !== 'ALL' && (e.chapter || 'General / Unsorted') !== manualChapterFilter) {
-          return false;
-        }
-        if (manualTypeFilter !== 'ALL' && e.question.type !== manualTypeFilter) {
-          return false;
-        }
-        return true;
-      }),
-    [selectedPool, manualChapterFilter, manualTypeFilter]
-  );
-
-  const manualPickedByChapter = useMemo(() => {
-    const counts = new Map<string, number>();
-    selectedPool.forEach((e) => {
-      if (pickedIds.includes(e.id)) {
-        const ch = e.chapter || 'General';
-        counts.set(ch, (counts.get(ch) || 0) + 1);
-      }
-    });
-    return Array.from(counts.entries());
-  }, [selectedPool, pickedIds]);
-
-  const manualPickedMarks = useMemo(
-    () =>
-      selectedPool
-        .filter((e) => pickedIds.includes(e.id))
-        .reduce((s, e) => s + (Number(e.question.marks) || 0), 0),
-    [selectedPool, pickedIds]
-  );
-
   return (
     <div className="space-y-4 pb-36">
-      {/* ===== LEVEL 1: SUBJECT BOOKSHELF VIEW ===== */}
       {!activeBook ? (
         <>
           <section className="liquid-surface rounded-[28px] p-4 space-y-3">
@@ -368,8 +210,8 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
                     Subject Book Bank
                   </h2>
                   <p className="text-[11px] font-bold text-slate-500">
-                    {books.length} Book{books.length === 1 ? '' : 's'} • {totalChaptersCount}{' '}
-                    Ch • {questionBank.length} Qs
+                    {books.length} Book{books.length === 1 ? '' : 's'} • {totalChaptersCount} Ch •{' '}
+                    {questionBank.length} Qs
                   </p>
                 </div>
               </div>
@@ -398,7 +240,6 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
             </button>
           </section>
 
-          {/* Search & Class Filter Chips */}
           {books.length > 0 && (
             <div className="space-y-2">
               <div className="relative">
@@ -444,7 +285,6 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
             </div>
           )}
 
-          {/* Subject Book Cards */}
           {books.length === 0 ? (
             <div className="liquid-surface rounded-[28px] p-6 text-center space-y-2.5">
               <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
@@ -496,7 +336,6 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
                     </div>
                   </div>
 
-                  {/* Chapter Preview Chips */}
                   <div className="flex flex-wrap gap-1 pt-0.5">
                     {book.chapters.slice(0, 4).map((ch) => (
                       <span
@@ -518,7 +357,6 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
           )}
         </>
       ) : (
-        /* ===== LEVEL 2: INSIDE A SUBJECT BOOK (MULTI-CHAPTER BUILDER) ===== */
         <>
           <section className="liquid-surface rounded-[28px] p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -580,7 +418,6 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
             </div>
           </section>
 
-          {/* Multi-Chapter Selection Bar */}
           <div className="flex items-center justify-between px-1">
             <span className="text-[11px] font-extrabold text-slate-600">
               Tick 1 or multiple chapters for your exam
@@ -603,7 +440,6 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
             </button>
           </div>
 
-          {/* Chapter Cards inside this Subject Book */}
           <div className="space-y-2.5">
             {activeBookChapters.map((ch) => {
               const isSelected = selectedKeys.includes(ch.key);
@@ -649,7 +485,6 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
                     </div>
                   </div>
 
-                  {/* Chapter Actions */}
                   <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-slate-200/60 flex-wrap">
                     <button
                       type="button"
@@ -715,7 +550,6 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
         </>
       )}
 
-      {/* ===== FLOATING MULTI-CHAPTER ACTION DOCK ===== */}
       {selectedChapters.length > 0 && !wizardMode && !renamingChapter && (
         <div className="no-print fixed bottom-3 inset-x-3 z-50 flex justify-center pointer-events-none">
           <div className="w-full max-w-lg glass-sheet rounded-[28px] p-3 space-y-2.5 shadow-2xl pointer-events-auto animate-sheet-up">
@@ -740,7 +574,10 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={openAutoGenerator}
+                onClick={() => {
+                  hapticTap();
+                  setWizardMode('auto');
+                }}
                 className="btn-bouncy py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-sky-500 text-white text-xs font-extrabold shadow-md flex items-center justify-center gap-1.5"
               >
                 <Wand2 className="w-4 h-4" /> Auto-Generate
@@ -748,7 +585,10 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
 
               <button
                 type="button"
-                onClick={openManualPicker}
+                onClick={() => {
+                  hapticTap();
+                  setWizardMode('manual');
+                }}
                 className="btn-bouncy py-3 rounded-2xl bg-slate-900 text-white text-xs font-extrabold shadow-md flex items-center justify-center gap-1.5"
               >
                 <ListChecks className="w-4 h-4" /> Manual Pick
@@ -758,7 +598,6 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
         </div>
       )}
 
-      {/* ===== BOTTOM SHEET: RENAME / MERGE CHAPTER ===== */}
       {renamingChapter && (
         <div
           onClick={() => setRenamingChapter(null)}
@@ -806,7 +645,6 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
         </div>
       )}
 
-      {/* ===== 2-STEP OFFLINE PAPER BUILDER WIZARD ===== */}
       <PaperBuilderWizard
         mode={wizardMode}
         selectedChapters={selectedChapters}

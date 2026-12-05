@@ -95,7 +95,6 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
   // Step 1: Paper Setup State
   const [schoolName, setSchoolName] = useState(defaultMeta.schoolName);
   const [schoolAddress, setSchoolAddress] = useState(defaultMeta.address || '');
-  const [schoolLogo, setSchoolLogo] = useState<string | undefined>(defaultMeta.logoDataUrl);
   const [examName, setExamName] = useState(defaultMeta.examName || 'Unit Test - 1');
   const [targetMarks, setTargetMarks] = useState<number>(defaultMeta.maxMarks || 20);
   const [examTime, setExamTime] = useState(defaultMeta.time || '1 Hr');
@@ -151,7 +150,6 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
     setStep(1);
     setSchoolName(defaultMeta.schoolName);
     setSchoolAddress(defaultMeta.address || '');
-    setSchoolLogo(defaultMeta.logoDataUrl);
     setExamName(defaultMeta.examName || 'Unit Test - 1');
     setTargetMarks(defaultMeta.maxMarks || 20);
     setExamTime(defaultMeta.time || '1 Hr');
@@ -272,7 +270,6 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
     const sAddr = sch.address || sch.schoolAddress || '';
     setSchoolName(sName);
     setSchoolAddress(sAddr);
-    setSchoolLogo(sch.logoDataUrl);
   };
 
   const togglePickedId = (entry: BankQuestion) => {
@@ -293,7 +290,6 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
   const buildMetaPatch = (): Partial<PaperMeta> => ({
     schoolName: schoolName.trim() || defaultMeta.schoolName,
     address: schoolAddress.trim(),
-    logoDataUrl: schoolLogo,
     examName: examName.trim() || 'Unit Test - 1',
     time: examTime.trim() || '1 Hr',
     readingTimeNote,

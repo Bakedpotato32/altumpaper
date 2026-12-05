@@ -370,6 +370,7 @@ export function upsertQuestionsToChapterBank(
       clonedQ.bankId = newBankId;
       nextBank.unshift({
         id: newBankId,
+        bankId: newBankId,
         className: ctx.className,
         subject: ctx.subject,
         chapter: ctx.chapter,

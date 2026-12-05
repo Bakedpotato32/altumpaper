@@ -71,7 +71,7 @@ export function loadCustomPresets(): BoardPreset[] {
     const raw = localStorage.getItem(CUSTOM_PRESETS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed) ? parsed.map((item: any) => ({ ...item, id: item.id || item.bankId || `bq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, bankId: item.bankId || item.id })) : [];
   } catch {
     return [];
   }
@@ -154,8 +154,10 @@ export function saveQuestionToBank(
   subject: string
 ): BankQuestion[] {
   const current = loadQuestionBank();
+  const generatedId = 'bank-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
   const entry: BankQuestion = {
-    bankId: 'bank-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+    id: generatedId,
+    bankId: generatedId,
     className: className || 'General',
     subject: subject || 'General',
     savedAt: Date.now(),
