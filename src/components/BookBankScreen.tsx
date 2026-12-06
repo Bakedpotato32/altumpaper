@@ -11,6 +11,7 @@ import {
   PenLine,
   Plus,
   Search,
+  Sparkles,
   Square,
   Trash2,
   Upload,
@@ -20,6 +21,7 @@ import {
 import {
   buildReviewPaperFromChapterSummary,
   exportChapterPackToDownloads,
+  findDuplicateGroupsInBank,
   getBankBookSummaries,
 } from '../lib/chapterBank';
 import type { ChapterSummary } from '../lib/chapterBank';
@@ -27,12 +29,14 @@ import { hapticSuccess, hapticTap, hapticWarn } from '../lib/haptics';
 import type {
   BankQuestion,
   BoardPreset,
+  DifficultyLevel,
   ChapterReviewContext,
   ExamPaper,
   LayoutSettings,
   PaperMeta,
   QuestionType,
 } from '../lib/types';
+import { DuplicateCleanerModal } from './DuplicateCleanerModal';
 import { PaperBuilderWizard } from './PaperBuilderWizard';
 import type { WizardSchoolOption } from './PaperBuilderWizard';
 
@@ -49,6 +53,11 @@ interface BookBankScreenProps {
   onRenameChapter: (summary: ChapterSummary, newName: string) => void;
   onImportChapterPack: (rawJson: string) => void;
   onSheetToggle?: (open: boolean) => void;
+  onUpdateBankMeta?: (
+    bankId: string,
+    patch: { starred?: boolean; pyqTag?: string; difficulty?: DifficultyLevel | undefined }
+  ) => void;
+  onReplaceBank?: (nextBank: BankQuestion[], msg: string) => void;
   onToast: (msg: string) => void;
 }
 
@@ -76,6 +85,8 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
   onRenameChapter,
   onImportChapterPack,
   onSheetToggle,
+  onUpdateBankMeta,
+  onReplaceBank,
   onToast,
 }) => {
   const [activeBookKey, setActiveBookKey] = useState<string | null>(null);
@@ -86,6 +97,12 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
   const [renamingChapter, setRenamingChapter] = useState<ChapterSummary | null>(null);
   const [renameText, setRenameText] = useState('');
   const [wizardMode, setWizardMode] = useState<'auto' | 'manual' | null>(null);
+  const [showDupCleaner, setShowDupCleaner] = useState(false);
+
+  const duplicateCount = useMemo(
+    () => findDuplicateGroupsInBank(questionBank).reduce((s, g) => s + (g.items.length - 1), 0),
+    [questionBank]
+  );
 
   const books = useMemo(() => getBankBookSummaries(questionBank), [questionBank]);
   const totalChaptersCount = useMemo(
@@ -216,6 +233,24 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
                 </div>
               </div>
 
+              <div className="flex items-center gap-1.5 shrink-0">
+                {onReplaceBank && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      hapticTap();
+                      setShowDupCleaner(true);
+                    }}
+                    className={`btn-bouncy px-2.5 py-1.5 rounded-full text-[11px] font-extrabold flex items-center gap-1 border shadow-sm ${
+                      duplicateCount > 0
+                        ? 'bg-amber-50 border-amber-300 text-amber-900'
+                        : 'bg-white border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                    {duplicateCount > 0 ? `Clean (${duplicateCount})` : 'Clean'}
+                  </button>
+                )}
               <label className="btn-bouncy cursor-pointer shrink-0 px-3 py-1.5 rounded-full bg-white border border-slate-200 text-slate-700 text-[11px] font-extrabold flex items-center gap-1 shadow-sm">
                 <Upload className="w-3.5 h-3.5 text-sky-500" />
                 Import Pack
@@ -226,6 +261,7 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
                   className="hidden"
                 />
               </label>
+              </div>
             </div>
 
             <button
@@ -292,8 +328,8 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
               </div>
               <h3 className="text-sm font-extrabold text-slate-900">No Books Digitized Yet</h3>
               <p className="text-xs text-slate-500 leading-relaxed max-w-xs mx-auto">
-                Digitize end-of-chapter textbook exercises once. They organize automatically into
-                Class &amp; Subject Books so you can combine multiple chapters into any exam.
+                Snap textbook exercises once. Chapters group by class and subject so you can build
+                any exam paper in seconds.
               </p>
             </div>
           ) : filteredBooks.length === 0 ? (
@@ -302,8 +338,8 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
             </div>
           ) : (
             <div className="space-y-2.5">
-              <div className="px-1 text-[11px] font-extrabold text-slate-500">
-                Open a Subject Book to combine multiple chapters
+              <div className="px-1 text-[11px] font-bold text-slate-500">
+                Tap a book to pick chapters for a test
               </div>
               {filteredBooks.map((book) => (
                 <div
@@ -317,12 +353,12 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
                         <BookOpen className="w-5 h-5" />
                       </div>
                       <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-800 text-[10px] font-extrabold">
+                        <div className="flex items-center gap-1.5">
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200/80 text-[10px] font-extrabold">
                             {book.className}
                           </span>
-                          <span className="px-2 py-0.5 rounded-full bg-slate-900 text-white text-[10px] font-extrabold">
-                            {book.chapters.length} Ch • {book.totalQuestions} Qs
+                          <span className="text-[10.5px] font-bold text-slate-500">
+                            {book.chapters.length} {book.chapters.length === 1 ? 'chapter' : 'chapters'} • {book.totalQuestions} Qs
                           </span>
                         </div>
                         <h3 className="text-base font-extrabold text-slate-900 truncate mt-0.5">
@@ -419,8 +455,8 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
           </section>
 
           <div className="flex items-center justify-between px-1">
-            <span className="text-[11px] font-extrabold text-slate-600">
-              Tick 1 or multiple chapters for your exam
+            <span className="text-[11px] font-bold text-slate-600">
+              Tap chapters to include in your paper
             </span>
             <button
               type="button"
@@ -559,7 +595,7 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
                   {activeBook?.className} {activeBook?.subject} • {selectedChapters.length} Ch Selected
                 </div>
                 <div className="text-[11px] font-bold text-emerald-700">
-                  {selectedPool.length} questions ready offline
+                  {selectedPool.length} questions available
                 </div>
               </div>
               <button
@@ -658,8 +694,18 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
           setSelectedKeys([]);
           onBuildPaperFromBank(paper, usedIds, note);
         }}
+        onUpdateBankMeta={onUpdateBankMeta}
         onToast={onToast}
       />
+
+      {onReplaceBank && (
+        <DuplicateCleanerModal
+          isOpen={showDupCleaner}
+          questionBank={questionBank}
+          onClose={() => setShowDupCleaner(false)}
+          onReplaceBank={onReplaceBank}
+        />
+      )}
     </div>
   );
 };

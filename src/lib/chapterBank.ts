@@ -5,6 +5,7 @@ import { saveQuestionBankAll } from './storage';
 import type {
   BankQuestion,
   BlueprintRow,
+  DifficultyLevel,
   ChapterReviewContext,
   ExamPaper,
   LayoutSettings,
@@ -603,6 +604,8 @@ export function generateAutoPaperFromBank(
     autoOrForLong?: boolean;
     autoHelpBox?: boolean;
     autoShuffleMatch?: boolean;
+    prioritizeStarred?: boolean;
+    difficultyMix?: 'any' | 'balanced' | 'easy' | 'hard';
     metaPatch?: Partial<PaperMeta>;
     layoutPatch?: Partial<LayoutSettings>;
   }
@@ -623,12 +626,31 @@ export function generateAutoPaperFromBank(
   const pickedItems: { q: QuestionItem; marksOverride?: number }[] = [];
   const shortfallNotes: string[] = [];
 
+  const prioritizeStarred = Boolean(overrides?.prioritizeStarred);
+  const difficultyMix = overrides?.difficultyMix || 'any';
+
+  const getDiffBonus = (diff?: DifficultyLevel) => {
+    if (difficultyMix === 'any') return 0;
+    if (difficultyMix === 'easy') {
+      return diff === 'easy' ? -5e11 : diff === 'medium' ? -1e11 : 3e11;
+    }
+    if (difficultyMix === 'hard') {
+      return diff === 'hard' ? -5e11 : diff === 'medium' ? -2e11 : 3e11;
+    }
+    // balanced: slight preference for tagged questions over untagged
+    return diff ? -1e10 : 0;
+  };
+
   const rankItems = (items: BankQuestion[]) =>
     items
-      .map((entry) => ({
-        entry,
-        score: (entry.lastUsedAt || 0) + Math.random() * 1000 * 60 * 60,
-      }))
+      .map((entry) => {
+        const starBonus = prioritizeStarred && entry.starred ? -1e12 : 0;
+        const diffBonus = getDiffBonus(entry.difficulty);
+        return {
+          entry,
+          score: (entry.lastUsedAt || 0) + starBonus + diffBonus + Math.random() * 1000 * 60 * 60,
+        };
+      })
       .sort((a, b) => a.score - b.score)
       .map((x) => x.entry);
 
@@ -1149,4 +1171,133 @@ export function parseMultiChapterJsonToReviewPapers(
     totalQuestions: singleRes.count || 0,
     chapterCount: 1,
   };
+}
+
+export function updateBankQuestionMeta(
+  bank: BankQuestion[],
+  bankId: string,
+  patch: { starred?: boolean; pyqTag?: string; difficulty?: DifficultyLevel | undefined }
+): BankQuestion[] {
+  const next = bank.map((entry) =>
+    entry.id === bankId ? { ...entry, ...patch } : entry
+  );
+  return saveQuestionBankAll(next);
+}
+
+export interface DuplicateGroup {
+  key: string;
+  className: string;
+  subject: string;
+  similarity: number;
+  items: BankQuestion[];
+}
+
+function normalizeForDup(text: string): string {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\u0900-\u097f\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function tokenJaccard(a: string, b: string): number {
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  const setA = new Set(a.split(' ').filter((w) => w.length > 2));
+  const setB = new Set(b.split(' ').filter((w) => w.length > 2));
+  if (setA.size === 0 || setB.size === 0) return 0;
+  let inter = 0;
+  setA.forEach((w) => {
+    if (setB.has(w)) inter += 1;
+  });
+  const union = setA.size + setB.size - inter;
+  return union === 0 ? 0 : inter / union;
+}
+
+export function findDuplicateGroupsInBank(bank: BankQuestion[]): DuplicateGroup[] {
+  const byBucket = new Map<string, BankQuestion[]>();
+  bank.forEach((item) => {
+    const bucketKey = `${item.className}||${item.subject}||${item.question.type}`;
+    const list = byBucket.get(bucketKey) || [];
+    list.push(item);
+    byBucket.set(bucketKey, list);
+  });
+
+  const groups: DuplicateGroup[] = [];
+  const visited = new Set<string>();
+
+  byBucket.forEach((items) => {
+    if (items.length < 2) return;
+    const normed = items.map((it) => ({
+      it,
+      norm: normalizeForDup(it.question.text),
+    }));
+
+    for (let i = 0; i < normed.length; i++) {
+      const a = normed[i];
+      if (!a.norm || visited.has(a.it.id)) continue;
+
+      const cluster: BankQuestion[] = [a.it];
+      let minSim = 1;
+
+      for (let j = i + 1; j < normed.length; j++) {
+        const b = normed[j];
+        if (!b.norm || visited.has(b.it.id)) continue;
+        const sim = tokenJaccard(a.norm, b.norm);
+        if (sim >= 0.82) {
+          cluster.push(b.it);
+          minSim = Math.min(minSim, sim);
+          visited.add(b.it.id);
+        }
+      }
+
+      if (cluster.length > 1) {
+        visited.add(a.it.id);
+        groups.push({
+          key: `dup-${a.it.id}`,
+          className: a.it.className,
+          subject: a.it.subject,
+          similarity: Math.round(minSim * 100),
+          items: cluster,
+        });
+      }
+    }
+  });
+
+  return groups;
+}
+
+export function mergeDuplicateGroupInBank(
+  bank: BankQuestion[],
+  keepId: string,
+  removeIds: string[]
+): BankQuestion[] {
+  const removeSet = new Set(removeIds.filter((id) => id !== keepId));
+  if (removeSet.size === 0) return bank;
+
+  const removedEntries = bank.filter((e) => removeSet.has(e.id));
+  const next = bank
+    .filter((e) => !removeSet.has(e.id))
+    .map((entry) => {
+      if (entry.id !== keepId) return entry;
+      const anyStarred = entry.starred || removedEntries.some((r) => r.starred);
+      const bestPyq = entry.pyqTag || removedEntries.find((r) => r.pyqTag)?.pyqTag;
+      const bestDiff = entry.difficulty || removedEntries.find((r) => r.difficulty)?.difficulty;
+      const bestAns =
+        entry.question.answer?.trim() ||
+        removedEntries.find((r) => r.question.answer?.trim())?.question.answer;
+
+      return {
+        ...entry,
+        starred: anyStarred,
+        pyqTag: bestPyq,
+        difficulty: bestDiff,
+        question: {
+          ...entry.question,
+          answer: bestAns || entry.question.answer,
+        },
+      };
+    });
+
+  return saveQuestionBankAll(next);
 }

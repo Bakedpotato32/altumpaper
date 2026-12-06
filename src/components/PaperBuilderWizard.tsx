@@ -13,6 +13,7 @@ import {
   Shuffle,
   Sparkles,
   Square,
+  Star,
   Wand2,
   X,
 } from 'lucide-react';
@@ -28,6 +29,7 @@ import type {
   BankQuestion,
   BlueprintRow,
   BoardPreset,
+  DifficultyLevel,
   ExamPaper,
   HeaderStyle,
   LayoutSettings,
@@ -56,6 +58,10 @@ interface PaperBuilderWizardProps {
   defaultLayout: LayoutSettings;
   onClose: () => void;
   onComplete: (paper: ExamPaper, usedBankIds: string[], note: string) => void;
+  onUpdateBankMeta?: (
+    bankId: string,
+    patch: { starred?: boolean; pyqTag?: string; difficulty?: DifficultyLevel | undefined }
+  ) => void;
   onToast: (msg: string) => void;
 }
 
@@ -88,6 +94,7 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
   defaultLayout,
   onClose,
   onComplete,
+  onUpdateBankMeta,
   onToast,
 }) => {
   const [step, setStep] = useState<1 | 2>(1);
@@ -118,6 +125,10 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
   const [autoRows, setAutoRows] = useState<BlueprintRow[]>([]);
   const [autoBalanceChapters, setAutoBalanceChapters] = useState(true);
   const [autoOrForLong, setAutoOrForLong] = useState(false);
+  const [prioritizeStarred, setPrioritizeStarred] = useState(false);
+  const [difficultyMix, setDifficultyMix] = useState<'any' | 'balanced' | 'easy' | 'hard'>('any');
+  const [manualStarredOnly, setManualStarredOnly] = useState(false);
+  const [manualDiffFilter, setManualDiffFilter] = useState<'ALL' | DifficultyLevel>('ALL');
 
   // Step 2: Manual Picker State
   const [manualSearch, setManualSearch] = useState('');
@@ -181,6 +192,10 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
     setAutoRows(seeded);
     setAutoBalanceChapters(true);
     setAutoOrForLong(false);
+    setPrioritizeStarred(false);
+    setDifficultyMix('any');
+    setManualStarredOnly(false);
+    setManualDiffFilter('ALL');
 
     // Reset Manual Picker
     setManualSearch('');
@@ -202,13 +217,19 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
       if (manualTypeFilter !== 'ALL' && e.question.type !== manualTypeFilter) {
         return false;
       }
+      if (manualStarredOnly && !e.starred) {
+        return false;
+      }
+      if (manualDiffFilter !== 'ALL' && e.difficulty !== manualDiffFilter) {
+        return false;
+      }
       if (q) {
         const hay = `${e.question.text || ''} ${e.chapter || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [selectedPool, manualChapterFilter, manualTypeFilter, manualSearch]);
+  }, [selectedPool, manualChapterFilter, manualTypeFilter, manualStarredOnly, manualDiffFilter, manualSearch]);
 
   const manualPickedByChapter = useMemo(() => {
     const counts = new Map<string, number>();
@@ -318,6 +339,8 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
         autoOrForLong,
         autoHelpBox,
         autoShuffleMatch,
+        prioritizeStarred,
+        difficultyMix,
         metaPatch: buildMetaPatch(),
         layoutPatch: buildLayoutPatch(),
       }
@@ -731,6 +754,54 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
               </button>
             </div>
 
+            {/* Star Priority & Difficulty Ratio */}
+            <div className="p-2.5 rounded-2xl bg-slate-50/90 border border-slate-200/80 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-extrabold text-slate-600">Smart Selection Bias</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticTap();
+                    setPrioritizeStarred(!prioritizeStarred);
+                  }}
+                  className={`btn-bouncy px-2.5 py-1 rounded-full text-[10.5px] font-extrabold border flex items-center gap-1 ${
+                    prioritizeStarred
+                      ? 'bg-amber-500 text-white border-amber-500'
+                      : 'bg-white text-slate-600 border-slate-200'
+                  }`}
+                >
+                  <Star className={`w-3 h-3 ${prioritizeStarred ? 'fill-white' : ''}`} />
+                  Prioritize ★ IMP
+                </button>
+              </div>
+              <div className="grid grid-cols-4 gap-1">
+                {(
+                  [
+                    { id: 'any', label: 'Any Mix' },
+                    { id: 'balanced', label: 'Balanced' },
+                    { id: 'easy', label: 'Easy Focus' },
+                    { id: 'hard', label: 'Board Hard' },
+                  ] as const
+                ).map((d) => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => {
+                      hapticTap();
+                      setDifficultyMix(d.id);
+                    }}
+                    className={`btn-bouncy py-1.5 rounded-xl text-[10px] font-extrabold border ${
+                      difficultyMix === d.id
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-white text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {d.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {/* Blueprint Rows */}
             <div className="space-y-2">
               {autoRows.map((row) => {
@@ -944,6 +1015,42 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                 </div>
               )}
 
+              {/* Star & Difficulty Filter Pills */}
+              <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticTap();
+                    setManualStarredOnly(!manualStarredOnly);
+                  }}
+                  className={`btn-bouncy shrink-0 px-2.5 py-1 rounded-full text-[10.5px] font-extrabold border flex items-center gap-1 ${
+                    manualStarredOnly
+                      ? 'bg-amber-500 text-white border-amber-500'
+                      : 'bg-white text-amber-800 border-amber-200'
+                  }`}
+                >
+                  <Star className={`w-3 h-3 ${manualStarredOnly ? 'fill-white' : 'fill-amber-400 text-amber-500'}`} />
+                  ★ IMP Only
+                </button>
+                {(['ALL', 'easy', 'medium', 'hard'] as const).map((df) => (
+                  <button
+                    key={df}
+                    type="button"
+                    onClick={() => {
+                      hapticTap();
+                      setManualDiffFilter(df);
+                    }}
+                    className={`btn-bouncy shrink-0 px-2.5 py-1 rounded-full text-[10.5px] font-bold border capitalize ${
+                      manualDiffFilter === df
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-white text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {df === 'ALL' ? 'All Levels' : df}
+                  </button>
+                ))}
+              </div>
+
               {/* Question Type Pills */}
               <div className="flex gap-1.5 overflow-x-auto pb-0.5">
                 <button
@@ -1023,6 +1130,49 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                               <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[9.5px] font-bold">
                                 <ImageIcon className="w-2.5 h-2.5" /> Visual
                               </span>
+                            )}
+                            {onUpdateBankMeta && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  hapticTap();
+                                  onUpdateBankMeta(entry.id, { starred: !entry.starred });
+                                }}
+                                title="Toggle Important Star"
+                                className={`px-1.5 py-0.5 rounded text-[9.5px] font-extrabold inline-flex items-center gap-0.5 border ${
+                                  entry.starred
+                                    ? 'bg-amber-100 border-amber-300 text-amber-800'
+                                    : 'bg-slate-50 border-slate-200 text-slate-400'
+                                }`}
+                              >
+                                <Star className={`w-2.5 h-2.5 ${entry.starred ? 'fill-amber-400 text-amber-500' : ''}`} />
+                                {entry.starred ? 'IMP' : 'Star'}
+                              </button>
+                            )}
+                            {onUpdateBankMeta && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  hapticTap();
+                                  const order: (DifficultyLevel | undefined)[] = ['easy', 'medium', 'hard', undefined];
+                                  const next = order[(order.indexOf(entry.difficulty) + 1) % order.length];
+                                  onUpdateBankMeta(entry.id, { difficulty: next });
+                                }}
+                                title="Cycle Difficulty (Easy / Med / Hard)"
+                                className={`px-1.5 py-0.5 rounded text-[9.5px] font-extrabold capitalize border ${
+                                  entry.difficulty === 'easy'
+                                    ? 'bg-emerald-100 border-emerald-300 text-emerald-800'
+                                    : entry.difficulty === 'medium'
+                                    ? 'bg-amber-100 border-amber-300 text-amber-800'
+                                    : entry.difficulty === 'hard'
+                                    ? 'bg-rose-100 border-rose-300 text-rose-800'
+                                    : 'bg-slate-50 border-slate-200 text-slate-400'
+                                }`}
+                              >
+                                {entry.difficulty || 'Lvl'}
+                              </button>
                             )}
                           </div>
                           <p className="text-xs font-semibold text-slate-800 line-clamp-2 leading-snug">

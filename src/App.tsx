@@ -28,6 +28,7 @@ import {
   importChapterPackFromJSON,
   markBankQuestionsUsed,
   renameChapterInBank,
+  updateBankQuestionMeta,
   upsertQuestionsToChapterBank,
 } from './lib/chapterBank';
 import type { ChapterSummary } from './lib/chapterBank';
@@ -55,6 +56,7 @@ import type {
   BankQuestion,
   BlueprintTemplate,
   BoardPreset,
+  DifficultyLevel,
   ChapterReviewContext,
   ExamPaper,
   FigureAlign,
@@ -530,6 +532,19 @@ export default function App() {
     showToast(note || 'Paper generated from Book Bank!');
   };
 
+  const handleUpdateBankMeta = (
+    bankId: string,
+    patch: { starred?: boolean; pyqTag?: string; difficulty?: DifficultyLevel | undefined }
+  ) => {
+    const next = updateBankQuestionMeta(questionBank, bankId, patch);
+    setQuestionBank(next);
+  };
+
+  const handleReplaceBank = (nextBank: BankQuestion[], msg: string) => {
+    setQuestionBank(nextBank);
+    showToast(msg);
+  };
+
   const handleRenameChapter = (summary: ChapterSummary, newName: string) => {
     const next = renameChapterInBank(questionBank, summary, newName);
     setQuestionBank(next);
@@ -845,6 +860,8 @@ export default function App() {
               onBuildPaperFromBank={handleBuildPaperFromBank}
               onDeleteChapter={handleDeleteChapter}
               onRenameChapter={handleRenameChapter}
+              onUpdateBankMeta={handleUpdateBankMeta}
+              onReplaceBank={handleReplaceBank}
               onImportChapterPack={handleImportChapterPack}
               onSheetToggle={setBankSheetOpen}
               onToast={showToast}
@@ -878,6 +895,7 @@ export default function App() {
               onSwapFromBank={handleSwapQuestionFromBank}
               onSaveQuestionToChapter={handleSaveSingleToChapter}
               onSaveAllToChapter={handleSaveAllToChapter}
+              questionBank={questionBank}
               onExitChapterReview={handleExitChapterReview}
               reviewQueue={reviewQueueSummary}
               activeReviewIndex={activeReviewIdx}

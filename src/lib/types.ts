@@ -174,6 +174,8 @@ export interface MathVisual {
 }
 
 export interface QuestionItem {
+  annotatedDiagram?: { dataUrl: string; caption?: string };
+  worksheetSvg?: string;
   id: string;
   bankId?: string;
   type: QuestionType;
@@ -203,7 +205,12 @@ export interface QuestionItem {
   mathVisual?: MathVisual;
 }
 
+export type DifficultyLevel = 'easy' | 'medium' | 'hard';
+
 export interface BankQuestion {
+  starred?: boolean;
+  pyqTag?: string;
+  difficulty?: DifficultyLevel;
   id: string;
   chapter?: string;
   language?: Language;
@@ -229,6 +236,7 @@ export type TrueFalseStyle = 'box' | 'tf' | 'full' | 'none';
 export type NumberingMode = 'continuous' | 'per-section';
 export type QuestionPrefixStyle = 'auto' | 'Q' | 'num' | 'hi';
 export type McqColumnsMode = 'auto' | 1 | 2 | 4;
+export type PaperFontPack = 'classic' | 'modern' | 'primary' | 'devanagari';
 
 export interface LayoutSettings {
   tfStyle?: TrueFalseStyle;
@@ -237,6 +245,12 @@ export interface LayoutSettings {
   showPtoFooter?: boolean;
   numberingMode?: NumberingMode;
   qPrefixStyle?: QuestionPrefixStyle;
+  fontPack?: PaperFontPack;
+  watermarkText?: string;
+  twoUpMode?: boolean;
+  fitScale?: number;
+  showInvigilatorBox?: boolean;
+  customFooterNote?: string;
   fontSize: number;
   lineHeight: number;
   marginMm: number;

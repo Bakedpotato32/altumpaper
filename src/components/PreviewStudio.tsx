@@ -67,6 +67,20 @@ import type { FigureKind } from './FigureDock';
 import { InteractiveFigure } from './InteractiveFigure';
 import { HelpBoxModal } from './HelpBoxModal';
 import { MathText } from './MathText';
+import { BlueprintStatsModal } from './BlueprintStatsModal';
+import { DiagramAnnotatorModal } from './DiagramAnnotatorModal';
+import { FormulaAndBlankModal } from './FormulaAndBlankModal';
+import { PrimaryWorksheetModal } from './PrimaryWorksheetModal';
+import { QuickFindModal } from './QuickFindModal';
+import type { QuickActionId } from './QuickFindModal';
+import { SchoolAdminHubModal } from './SchoolAdminHubModal';
+import { StudioAddSheet } from './StudioAddSheet';
+import { ToolsHubSheet } from './ToolsHubSheet';
+import { ExamPrintablesModal } from './ExamPrintablesModal';
+import { HandoutsModal } from './HandoutsModal';
+import { ProjectorQuizModal } from './ProjectorQuizModal';
+import { MultiSetModal } from './MultiSetModal';
+import { buildPaperShareText, shareViaNativeSheet } from '../lib/printablesEngine';
 import { PrintPolishSheet } from './PrintPolishSheet';
 import {
   buildFillWordBankFromSection,
@@ -102,6 +116,7 @@ interface PreviewStudioProps {
   onRenameReviewChapter?: (newTitle: string) => void;
   onSaveAllBatchChapters?: () => void;
   onBatchSaveSets: (shuffleOptions: boolean) => void;
+  questionBank?: import('../lib/types').BankQuestion[];
   onToast: (msg: string) => void;
 }
 
@@ -168,6 +183,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   onRenameReviewChapter,
   onSaveAllBatchChapters,
   onBatchSaveSets,
+  questionBank = [],
   onToast,
 }) => {
   const [showLayoutSheet, setShowLayoutSheet] = useState(false);
@@ -199,6 +215,29 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   const [activePageIdx, setActivePageIdx] = useState(0);
   const [compactToolbar, setCompactToolbar] = useState(false);
   const [showPolishSheet, setShowPolishSheet] = useState(false);
+  const [showMultiSetModal, setShowMultiSetModal] = useState(false);
+  const [showPrintablesModal, setShowPrintablesModal] = useState(false);
+  const [showProjectorModal, setShowProjectorModal] = useState(false);
+  const [showHandoutsModal, setShowHandoutsModal] = useState(false);
+  const [showBlueprintStats, setShowBlueprintStats] = useState(false);
+  const [showPrimaryModal, setShowPrimaryModal] = useState(false);
+  const [showAdminHub, setShowAdminHub] = useState(false);
+  const [showQuickFind, setShowQuickFind] = useState(false);
+  const [showAddSheet, setShowAddSheet] = useState(false);
+  const [showToolsHub, setShowToolsHub] = useState(false);
+  const [printablesTab, setPrintablesTab] = useState<'omr' | 'register' | 'datesheet'>('omr');
+  const [diagramTarget, setDiagramTarget] = useState<{
+    secId: string;
+    qId: string;
+    dataUrl?: string;
+    caption?: string;
+  } | null>(null);
+  const [showNewDiagramModal, setShowNewDiagramModal] = useState(false);
+  const [formulaTarget, setFormulaTarget] = useState<{
+    secId: string;
+    q: QuestionItem;
+    tab: 'formula' | 'blank';
+  } | null>(null);
   const [helpBoxSectionId, setHelpBoxSectionId] = useState<string | null>(null);
   const [editingChapterTitle, setEditingChapterTitle] = useState(false);
   const [chapterTitleDraft, setChapterTitleDraft] = useState('');
@@ -1951,7 +1990,29 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                   </table>
                 )}
 
-                {q.codeBlock && (
+                {q.annotatedDiagram?.dataUrl && (
+                    <div className="my-2 flex flex-col items-center">
+                      <img
+                        src={q.annotatedDiagram.dataUrl}
+                        alt={q.annotatedDiagram.caption || 'Diagram'}
+                        className="w-[62%] max-w-[260pt] aspect-[4/3] object-contain border-[1pt] border-black bg-white"
+                      />
+                      {q.annotatedDiagram.caption && (
+                        <div className="text-[7.5pt] font-bold italic mt-0.5 text-center">
+                          {q.annotatedDiagram.caption}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {q.worksheetSvg && (
+                    <div
+                      className="my-1.5 w-full"
+                      dangerouslySetInnerHTML={{ __html: q.worksheetSvg }}
+                    />
+                  )}
+
+                  {q.codeBlock && (
                   <pre
                     className="border border-black px-2.5 py-1.5 my-1.5 font-mono whitespace-pre-wrap break-words leading-snug"
                     style={{ fontSize: `${Math.max(8, layout.fontSize - 1)}pt` }}
@@ -2295,6 +2356,29 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
 
   const innerContentWidthPx =
     A4_WIDTH_PX - layout.marginMm * 2 * MM_TO_PX - (layout.showBorder ? 8 * MM_TO_PX + 6 : 0);
+
+  const handleQuickAction = async (action: QuickActionId) => {
+    if (action === 'style') setShowPolishSheet(true);
+    else if (action === 'multiset') setShowMultiSetModal(true);
+    else if (action === 'omr' || action === 'register' || action === 'datesheet') {
+      setPrintablesTab(action);
+      setShowPrintablesModal(true);
+    }
+    else if (action === 'projector') setShowProjectorModal(true);
+    else if (action === 'notes') setShowHandoutsModal(true);
+    else if (action === 'stats') setShowBlueprintStats(true);
+    else if (action === 'primary') setShowPrimaryModal(true);
+    else if (action === 'diagram') setShowNewDiagramModal(true);
+    else if (action === 'admin') setShowAdminHub(true);
+    else if (action === 'share') {
+      const text = buildPaperShareText(paper);
+      const res = await shareViaNativeSheet({
+        title: `${paper.meta.schoolName} - ${paper.meta.examName}`,
+        text,
+      });
+      if (res.shared) onToast('Shared paper (' + res.method + ')!');
+    }
+  };
 
   return (
     <div className="space-y-3 pb-44" onClick={clearSelection}>
@@ -2940,6 +3024,59 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                   : '+ Add Section Help Box (Word Bank)'}
               </button>
             )}
+
+                        {/* v7.0 Pro Editor Row: Formula Bar, Blank-Maker & 4:3 Diagram */}
+            <div className="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  hapticTap();
+                  const target = {
+                    secId: activeSelection.sec.id,
+                    q: activeSelection.q,
+                    tab: 'formula' as const,
+                  };
+                  clearSelection();
+                  setFormulaTarget(target);
+                }}
+                className="btn-bouncy py-2 px-1.5 rounded-xl bg-sky-50 border border-sky-200 text-sky-900 text-[10.5px] font-extrabold text-center"
+              >
+                ∑ Formula
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  hapticTap();
+                  const target = {
+                    secId: activeSelection.sec.id,
+                    q: activeSelection.q,
+                    tab: 'blank' as const,
+                  };
+                  clearSelection();
+                  setFormulaTarget(target);
+                }}
+                className="btn-bouncy py-2 px-1.5 rounded-xl bg-pink-50 border border-pink-200 text-pink-900 text-[10.5px] font-extrabold text-center"
+              >
+                ___ Blank
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  hapticTap();
+                  const target = {
+                    secId: activeSelection.sec.id,
+                    qId: activeSelection.q.id,
+                    dataUrl: activeSelection.q.annotatedDiagram?.dataUrl,
+                    caption: activeSelection.q.annotatedDiagram?.caption,
+                  };
+                  clearSelection();
+                  setDiagramTarget(target);
+                }}
+                className="btn-bouncy py-2 px-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-[10.5px] font-extrabold text-center"
+              >
+                ✎ Diagram
+              </button>
+            </div>
 
                         <div className={`grid ${!isReviewMode && onSwapFromBank ? 'grid-cols-3' : 'grid-cols-2'} gap-2`}>
               <button
@@ -3715,6 +3852,295 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         onToast={onToast}
       />
 
+      <ExamPrintablesModal
+        isOpen={showPrintablesModal}
+        paper={paper}
+        initialTab={printablesTab}
+        onClose={() => setShowPrintablesModal(false)}
+        onToast={onToast}
+      />
+
+      <ProjectorQuizModal
+        isOpen={showProjectorModal}
+        paper={paper}
+        onClose={() => setShowProjectorModal(false)}
+      />
+
+      <HandoutsModal
+        isOpen={showHandoutsModal}
+        paper={paper}
+        onClose={() => setShowHandoutsModal(false)}
+        onToast={onToast}
+      />
+
+      <BlueprintStatsModal
+        isOpen={showBlueprintStats}
+        paper={paper}
+        questionBank={questionBank}
+        onClose={() => setShowBlueprintStats(false)}
+      />
+
+      <DiagramAnnotatorModal
+        isOpen={Boolean(diagramTarget) || showNewDiagramModal}
+        initialDataUrl={diagramTarget?.dataUrl}
+        initialCaption={diagramTarget?.caption}
+        onClose={() => {
+          setDiagramTarget(null);
+          setShowNewDiagramModal(false);
+        }}
+        onSaveDiagram={(dataUrl, caption) => {
+          if (diagramTarget) {
+            onUpdatePaper((prev) => ({
+              ...prev,
+              sections: prev.sections.map((sec) =>
+                sec.id === diagramTarget.secId
+                  ? {
+                      ...sec,
+                      questions: sec.questions.map((q) =>
+                        q.id === diagramTarget.qId
+                          ? { ...q, annotatedDiagram: { dataUrl, caption } }
+                          : q
+                      ),
+                    }
+                  : sec
+              ),
+            }));
+            onToast('Attached 4:3 diagram to question!');
+          } else {
+            const newQ: QuestionItem = {
+              id: `q-diag-${Date.now()}`,
+              type: 'short',
+              text: caption || 'Observe the given diagram carefully and label the marked parts:',
+              marks: 3,
+              annotatedDiagram: { dataUrl, caption },
+            };
+            onUpdatePaper((prev) => {
+              if (prev.sections.length === 0) {
+                return {
+                  ...prev,
+                  sections: [
+                    {
+                      id: `sec-${Date.now()}`,
+                      title: 'Diagram Based Questions',
+                      questions: [newQ],
+                    },
+                  ],
+                };
+              }
+              const lastIdx = prev.sections.length - 1;
+              return {
+                ...prev,
+                sections: prev.sections.map((sec, idx) =>
+                  idx === lastIdx ? { ...sec, questions: [...sec.questions, newQ] } : sec
+                ),
+              };
+            });
+            onToast('Inserted new 4:3 diagram question!');
+          }
+        }}
+        onToast={onToast}
+      />
+
+      <FormulaAndBlankModal
+        isOpen={Boolean(formulaTarget)}
+        question={formulaTarget?.q || null}
+        sectionId={formulaTarget?.secId || null}
+        initialTab={formulaTarget?.tab || 'formula'}
+        onClose={() => setFormulaTarget(null)}
+        onSaveQuestion={(secId, qId, patch) => {
+          onUpdatePaper((prev) => ({
+            ...prev,
+            sections: prev.sections.map((sec) =>
+              sec.id === secId
+                ? {
+                    ...sec,
+                    questions: sec.questions.map((q) =>
+                      q.id === qId ? { ...q, ...patch } : q
+                    ),
+                  }
+                : sec
+            ),
+          }));
+        }}
+        onAppendWordBank={(secId, words) => {
+          onUpdatePaper((prev) => ({
+            ...prev,
+            sections: prev.sections.map((sec) => {
+              if (sec.id !== secId) return sec;
+              const existing = Array.isArray(sec.wordBank) ? sec.wordBank : [];
+              const merged = Array.from(new Set([...existing, ...words]));
+              return { ...sec, wordBank: merged };
+            }),
+          }));
+        }}
+        onToast={onToast}
+      />
+
+      {/* v7.1 Calm Floating 4-Button A4 Studio Dock */}
+      {!activeSelection && !isReviewMode && (
+        <div className="no-print fixed bottom-24 inset-x-3 z-40 flex justify-center pointer-events-none">
+          <div className="pointer-events-auto glass-sheet rounded-full px-2 py-1.5 shadow-xl shadow-slate-900/10 border border-white/90 flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap();
+                setShowAddSheet(true);
+              }}
+              className="btn-bouncy px-3.5 py-2 rounded-full bg-slate-900 text-white text-xs font-extrabold flex items-center gap-1"
+            >
+              <span>+ Add</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap();
+                setShowPolishSheet(true);
+              }}
+              className="btn-bouncy px-3.5 py-2 rounded-full bg-white text-slate-800 border border-slate-200/80 text-xs font-extrabold"
+            >
+              Style
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap();
+                setShowToolsHub(true);
+              }}
+              className="btn-bouncy px-3.5 py-2 rounded-full bg-white text-slate-800 border border-slate-200/80 text-xs font-extrabold"
+            >
+              Tools
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap();
+                setShowQuickFind(true);
+              }}
+              aria-label="Find any tool"
+              className="btn-bouncy px-3 py-2 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-extrabold"
+            >
+              🔍 Find
+            </button>
+          </div>
+        </div>
+      )}
+
+      <QuickFindModal
+        isOpen={showQuickFind}
+        onClose={() => setShowQuickFind(false)}
+        onSelectAction={handleQuickAction}
+      />
+
+      <StudioAddSheet
+        isOpen={showAddSheet}
+        onClose={() => setShowAddSheet(false)}
+        onAddDiagram={() => setShowNewDiagramModal(true)}
+        onAddPrimaryActivity={() => setShowPrimaryModal(true)}
+        onAddBlankQuestion={() => {
+          const newQ: QuestionItem = {
+            id: `q-new-${Date.now()}`,
+            type: 'short',
+            text: 'Write your new question here...',
+            marks: 2,
+          };
+          onUpdatePaper((prev) => {
+            if (prev.sections.length === 0) {
+              return {
+                ...prev,
+                sections: [
+                  {
+                    id: `sec-${Date.now()}`,
+                    title: 'Short Answer Questions',
+                    questions: [newQ],
+                  },
+                ],
+              };
+            }
+            const lastIdx = prev.sections.length - 1;
+            return {
+              ...prev,
+              sections: prev.sections.map((sec, idx) =>
+                idx === lastIdx ? { ...sec, questions: [...sec.questions, newQ] } : sec
+              ),
+            };
+          });
+          onToast('Added new question — tap it on the A4 sheet to edit!');
+        }}
+      />
+
+      <ToolsHubSheet
+        isOpen={showToolsHub}
+        onClose={() => setShowToolsHub(false)}
+        onOpenMultiSet={() => setShowMultiSetModal(true)}
+        onQuickSharePaper={async () => {
+          const text = buildPaperShareText(paper);
+          const res = await shareViaNativeSheet({
+            title: `${paper.meta.schoolName} - ${paper.meta.examName}`,
+            text,
+          });
+          if (res.shared) onToast('Shared paper (' + res.method + ')!');
+        }}
+        onOpenHandouts={() => setShowHandoutsModal(true)}
+        onOpenProjectorQuiz={() => setShowProjectorModal(true)}
+        onOpenOmr={() => {
+          setPrintablesTab('omr');
+          setShowPrintablesModal(true);
+        }}
+        onOpenRegister={() => {
+          setPrintablesTab('register');
+          setShowPrintablesModal(true);
+        }}
+        onOpenDateSheet={() => {
+          setPrintablesTab('datesheet');
+          setShowPrintablesModal(true);
+        }}
+        onOpenBlueprintStats={() => setShowBlueprintStats(true)}
+        onOpenAdminHub={() => setShowAdminHub(true)}
+      />
+
+      <SchoolAdminHubModal
+        isOpen={showAdminHub}
+        paper={paper}
+        onClose={() => setShowAdminHub(false)}
+        onApplyClonedPaper={(cloned, msg) => {
+          onUpdatePaper(() => cloned);
+          onToast(msg);
+        }}
+        onToast={onToast}
+      />
+
+      <PrimaryWorksheetModal
+        isOpen={showPrimaryModal}
+        onClose={() => setShowPrimaryModal(false)}
+        onInsertQuestion={(newQ) => {
+          onUpdatePaper((prev) => {
+            if (prev.sections.length === 0) {
+              return {
+                ...prev,
+                sections: [
+                  {
+                    id: `sec-${Date.now()}`,
+                    title: 'Worksheet Activity',
+                    questions: [newQ],
+                  },
+                ],
+              };
+            }
+            const lastIdx = prev.sections.length - 1;
+            return {
+              ...prev,
+              sections: prev.sections.map((sec, idx) =>
+                idx === lastIdx ? { ...sec, questions: [...sec.questions, newQ] } : sec
+              ),
+            };
+          });
+        }}
+        onToast={onToast}
+      />
+
       <ReorderSheetModal
         isOpen={showReorder}
         paper={paper}
@@ -3722,6 +4148,62 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         onChangePaper={onChangePaper}
       />
     
+
+      {/* v7.0 Dynamic Print & Polish Styles (Font Pack, Fit-to-Page, Watermark, 2-Up Mode) */}
+      <style id="altum-v70-print-style">{(() => {
+        const fp = paper.layout.fontPack || 'classic';
+        const fontCss =
+          fp === 'modern'
+            ? "'Inter', system-ui, -apple-system, sans-serif"
+            : fp === 'primary'
+            ? "'Nunito', 'Comic Sans MS', 'Trebuchet MS', sans-serif"
+            : fp === 'devanagari'
+            ? "'Noto Sans Devanagari', 'Mangal', 'Kohinoor Devanagari', sans-serif"
+            : "'Times New Roman', Georgia, serif";
+        const scale = paper.layout.fitScale || 1;
+        const wm = (paper.layout.watermarkText || '').replace(/"/g, '').trim();
+        const wmCss = wm
+          ? `.a4-page { position: relative !important; overflow: hidden; }
+             .a4-page::before {
+               content: "${wm}";
+               position: absolute;
+               inset: 0;
+               display: flex;
+               align-items: center;
+               justify-content: center;
+               font-size: 38pt;
+               font-weight: 900;
+               letter-spacing: 0.14em;
+               color: rgba(0, 0, 0, 0.055);
+               transform: rotate(-34deg);
+               pointer-events: none;
+               z-index: 0;
+               text-align: center;
+               white-space: nowrap;
+             }
+             .a4-page > * { position: relative; z-index: 1; }`
+          : '';
+        const fitCss =
+          scale < 0.99
+            ? `.a4-page { font-size: calc(100% * ${scale}) !important; line-height: ${Math.max(1.12, 1.32 * scale)} !important; }`
+            : '';
+        const twoUpCss = paper.layout.twoUpMode
+          ? `@media print {
+               @page { size: A4 landscape; margin: 5mm; }
+               .a4-page {
+                 width: 142mm !important;
+                 min-height: 196mm !important;
+                 float: left;
+                 border-right: 1pt dashed #444 !important;
+                 padding-right: 6mm !important;
+                 box-sizing: border-box !important;
+                 zoom: 0.68;
+               }
+             }`
+          : '';
+        return `.a4-page { font-family: ${fontCss} !important; } ${fitCss} ${wmCss} ${twoUpCss}`;
+      })()}</style>
+
       <HelpBoxModal
         section={activeHelpBoxSection}
         onClose={() => setHelpBoxSectionId(null)}
@@ -3732,6 +4214,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         isOpen={showPolishSheet}
         layout={paper.layout}
         sections={paper.sections}
+        schoolName={paper.meta.schoolName}
         hasFillSections={hasFillSections}
         hasMatchQuestions={hasMatchQuestions}
         onClose={() => setShowPolishSheet(false)}
@@ -3744,6 +4227,58 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         onAutoFillHelpBoxes={handleAutoFillHelpBoxes}
         onShuffleAllMatches={handleShuffleAllMatches}
         onSetSectionMarks={handleSetSectionMarks}
+        onOpenMultiSet={() => {
+          setShowPolishSheet(false);
+          setShowMultiSetModal(true);
+        }}
+        onOpenPrintables={() => {
+          setShowPolishSheet(false);
+          setShowPrintablesModal(true);
+        }}
+        onOpenProjectorQuiz={() => {
+          setShowPolishSheet(false);
+          setShowProjectorModal(true);
+        }}
+        onOpenHandouts={() => {
+          setShowPolishSheet(false);
+          setShowHandoutsModal(true);
+        }}
+        onOpenBlueprintStats={() => {
+          setShowPolishSheet(false);
+          setShowBlueprintStats(true);
+        }}
+        onOpenPrimaryTools={() => {
+          setShowPolishSheet(false);
+          setShowPrimaryModal(true);
+        }}
+        onOpenDiagramStudio={() => {
+          setShowPolishSheet(false);
+          setShowNewDiagramModal(true);
+        }}
+        onOpenAdminHub={() => {
+          setShowPolishSheet(false);
+          setShowAdminHub(true);
+        }}
+        onQuickSharePaper={async () => {
+          setShowPolishSheet(false);
+          const text = buildPaperShareText(paper);
+          const res = await shareViaNativeSheet({
+            title: `${paper.meta.schoolName} - ${paper.meta.examName}`,
+            text,
+          });
+          if (res.shared) onToast('Shared paper (' + res.method + ')!');
+        }}
+      />
+
+      <MultiSetModal
+        isOpen={showMultiSetModal}
+        paper={paper}
+        onClose={() => setShowMultiSetModal(false)}
+        onLoadSetIntoStudio={(setPaper, label) => {
+          onUpdatePaper(() => setPaper);
+          onToast('' + label + ' ready — tap Export to save or print PDF.');
+        }}
+        onToast={onToast}
       />
     </div>
   );
