@@ -28,10 +28,13 @@ import { hapticSuccess, hapticTap } from '../lib/haptics';
 import { formatMarksValue } from '../lib/paperHelpers';
 import {
   autoBalanceBlueprint,
+  autoFillManualRemaining,
+  balanceManualMarks,
   getBlueprintRowMarks,
   getBlueprintTotalMarks,
   getMaxPickableForRow,
 } from '../lib/smartBalancer';
+import type { AutoBalanceMode, PaperVibe } from '../lib/smartBalancer';
 import { BOARD_PRESETS_2026, EXAM_PRESETS } from '../lib/presets';
 import type {
   BankQuestion,
@@ -133,6 +136,9 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
   // Step 2: Auto-Generator State
   const [autoRows, setAutoRows] = useState<BlueprintRow[]>([]);
   const [liveAutoBalance, setLiveAutoBalance] = useState(true);
+  const [balanceMode, setBalanceMode] = useState<AutoBalanceMode>('full-smart');
+  const [paperVibe, setPaperVibe] = useState<PaperVibe>('balanced');
+  const [wholeMarksOnly, setWholeMarksOnly] = useState(true);
   const [autoBalanceChapters, setAutoBalanceChapters] = useState(true);
   const [autoOrForLong, setAutoOrForLong] = useState(false);
   const [prioritizeStarred, setPrioritizeStarred] = useState(false);
@@ -178,27 +184,42 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
             rows: prev,
             targetMarks,
             availableByType,
+            mode: balanceMode,
+            vibe: paperVibe,
+            wholeMarksOnly,
           })
         );
       }
     }
   }, [step, mode]);
 
-  const handleAutoFillTarget = () => {
-    hapticSuccess();
+  const runSmartBalance = (
+    nextMode: AutoBalanceMode = balanceMode,
+    nextVibe: PaperVibe = paperVibe,
+    nextWhole: boolean = wholeMarksOnly
+  ) => {
     setAutoRows((prev) =>
       autoBalanceBlueprint({
         rows: prev,
         targetMarks,
         availableByType,
+        mode: nextMode,
+        vibe: nextVibe,
+        wholeMarksOnly: nextWhole,
       })
     );
+  };
+
+  const handleAutoFillTarget = () => {
+    hapticSuccess();
+    runSmartBalance(balanceMode, paperVibe, wholeMarksOnly);
   };
 
   const updateAutoRow = (
     rowId: string,
     updater: (r: BlueprintRow, maxCap: number) => BlueprintRow,
-    rebalance = true
+    rebalance = true,
+    lockEditedRow = true
   ) => {
     setAutoRows((prev) => {
       const editedIndex = prev.findIndex((r) => r.id === rowId);
@@ -213,8 +234,82 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
         rows: next,
         targetMarks,
         availableByType,
-        editedIndex,
+        editedIndex: lockEditedRow ? editedIndex : undefined,
+        mode: balanceMode,
+        vibe: paperVibe,
+        wholeMarksOnly,
       });
+    });
+  };
+
+  const handleManualAutoFillRemaining = () => {
+    hapticSuccess();
+    const res = autoFillManualRemaining({
+      pool: selectedPool,
+      pickedIds,
+      marksByBankId,
+      targetMarks,
+      vibe: paperVibe,
+      wholeMarksOnly,
+    });
+    if (res.addedCount === 0) {
+      onToast(
+        res.finalMarks >= targetMarks
+          ? 'Already at or above target marks!'
+          : 'No more matching questions available in selected chapters.'
+      );
+      return;
+    }
+    setPickedIds(res.pickedIds);
+    setMarksByBankId(res.marksByBankId);
+    onToast(`Auto-picked +${res.addedCount} Qs • Total ${formatMarksValue(res.finalMarks)}/${targetMarks}m`);
+  };
+
+  const handleManualBalanceMarks = () => {
+    if (pickedIds.length === 0) return;
+    hapticSuccess();
+    const pickedSet = new Set(pickedIds);
+    const pickedItems = selectedPool.filter((it) => pickedSet.has(it.id));
+    const res = balanceManualMarks({
+      pickedItems,
+      marksByBankId,
+      targetMarks,
+      wholeMarksOnly,
+    });
+    setMarksByBankId(res.marksByBankId);
+    onToast(`Balanced marks across ${pickedItems.length} Qs → ${formatMarksValue(res.finalMarks)}/${targetMarks}m`);
+  };
+
+  const manualPickedByType = useMemo(() => {
+    const pickedSet = new Set(pickedIds);
+    const map = new Map<QuestionType, BankQuestion[]>();
+    selectedPool.forEach((it) => {
+      if (!pickedSet.has(it.id)) return;
+      const list = map.get(it.question.type) || [];
+      list.push(it);
+      map.set(it.question.type, list);
+    });
+    return Array.from(map.entries());
+  }, [pickedIds, selectedPool]);
+
+  const setBulkMarksForManualType = (type: QuestionType, delta: number) => {
+    hapticTap();
+    const step = wholeMarksOnly ? 1 : 0.5;
+    const pickedSet = new Set(pickedIds);
+    const matching = selectedPool.filter(
+      (it) => pickedSet.has(it.id) && it.question.type === type
+    );
+    if (matching.length === 0) return;
+    const first = matching[0];
+    const curr = marksByBankId[first.id] ?? (Number(first.question.marks) || 1);
+    const minM = wholeMarksOnly ? 1 : 0.5;
+    const nextVal = Math.max(minM, Math.min(20, Number((curr + delta * step).toFixed(1))));
+    setMarksByBankId((prev) => {
+      const next = { ...prev };
+      matching.forEach((it) => {
+        next[it.id] = nextVal;
+      });
+      return next;
     });
   };
 
@@ -826,9 +921,10 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
             {/* Multi-Chapter Smart Options */}
             {/* Sticky Live Marks Tracker + Auto-Fill Bar */}
             <div className="sticky top-0 z-20 -mx-1 px-3 py-2.5 rounded-2xl bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-sm space-y-2">
+              {/* Row 1: Live Marks & Main Buttons */}
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="text-[12px] font-extrabold text-slate-900">
+                  <div className="text-[12.5px] font-extrabold text-slate-900">
                     {formatMarksValue(liveAutoTotalMarks)} / {targetMarks}m
                   </div>
                   <div className="text-[10px] font-bold text-slate-500">
@@ -836,11 +932,11 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                       <span className="text-emerald-600">Exact Target Match ✓</span>
                     ) : liveAutoTotalMarks < targetMarks ? (
                       <span className="text-amber-600">
-                        {formatMarksValue(targetMarks - liveAutoTotalMarks)}m left to reach target
+                        {formatMarksValue(targetMarks - liveAutoTotalMarks)}m left
                       </span>
                     ) : (
                       <span className="text-rose-600">
-                        +{formatMarksValue(liveAutoTotalMarks - targetMarks)}m over target
+                        +{formatMarksValue(liveAutoTotalMarks - targetMarks)}m over
                       </span>
                     )}
                   </div>
@@ -853,13 +949,13 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                       hapticTap();
                       setLiveAutoBalance(!liveAutoBalance);
                     }}
-                    className={`btn-bouncy px-2.5 py-1.5 rounded-xl text-[10px] font-extrabold border ${
+                    className={`btn-bouncy px-2 py-1.5 rounded-xl text-[10px] font-extrabold border ${
                       liveAutoBalance
                         ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
                         : 'bg-slate-50 border-slate-200 text-slate-600'
                     }`}
                   >
-                    Live Auto-Balance: {liveAutoBalance ? 'ON' : 'OFF'}
+                    Live: {liveAutoBalance ? 'ON' : 'OFF'}
                   </button>
                   <button
                     type="button"
@@ -872,6 +968,7 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                 </div>
               </div>
 
+              {/* Progress Bar */}
               <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
                 <div
                   className={`h-full rounded-full transition-all ${
@@ -886,8 +983,87 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                   }}
                 />
               </div>
-            </div>
 
+              {/* Row 2: 3-Way Smart Solver Mode */}
+              <div className="grid grid-cols-3 gap-1 bg-slate-100 p-0.5 rounded-xl">
+                {(
+                  [
+                    { id: 'full-smart', label: 'Full Smart' },
+                    { id: 'auto-marks', label: 'Auto Marks' },
+                    { id: 'auto-counts', label: 'Auto Counts' },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      hapticTap();
+                      setBalanceMode(m.id);
+                      runSmartBalance(m.id, paperVibe, wholeMarksOnly);
+                    }}
+                    className={`py-1 rounded-lg text-[10px] font-extrabold transition-all ${
+                      balanceMode === m.id
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-500'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Row 3: Paper Vibe + Whole Marks Only */}
+              <div className="flex items-center justify-between gap-1.5 overflow-x-auto">
+                <div className="flex items-center gap-1 shrink-0">
+                  {(
+                    [
+                      { id: 'balanced', label: 'Balanced' },
+                      { id: 'junior', label: 'Junior' },
+                      { id: 'senior', label: 'Senior' },
+                      { id: 'compact', label: 'Compact' },
+                    ] as const
+                  ).map((v) => (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => {
+                        hapticTap();
+                        setPaperVibe(v.id);
+                        if (balanceMode !== 'auto-marks') {
+                          runSmartBalance(balanceMode, v.id, wholeMarksOnly);
+                        }
+                      }}
+                      className={`px-2 py-0.5 rounded-full text-[9.5px] font-extrabold border ${
+                        paperVibe === v.id
+                          ? 'bg-sky-50 border-sky-300 text-sky-800'
+                          : 'bg-white border-slate-200 text-slate-500'
+                      }`}
+                    >
+                      {v.label}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticTap();
+                    const nextW = !wholeMarksOnly;
+                    setWholeMarksOnly(nextW);
+                    runSmartBalance(balanceMode, paperVibe, nextW);
+                  }}
+                  className={`shrink-0 px-2 py-0.5 rounded-full text-[9.5px] font-extrabold border ${
+                    wholeMarksOnly
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                      : 'bg-white border-slate-200 text-slate-500'
+                  }`}
+                >
+                  {wholeMarksOnly ? 'Whole Marks ✓' : '½m Allowed'}
+                </button>
+              </div>
+            </div>
+        
+            {/* Even Chapter Mix & Long Q OR */}
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
@@ -967,7 +1143,9 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
               </div>
             </div>
 
-            {autoRows.map((row) => {
+            {/* Blueprint Rows */}
+            <div className="space-y-2">
+              {autoRows.map((row) => {
                 const avail = availableByType[row.type] || 0;
                 const maxCap = getMaxPickableForRow(row, availableByType);
                 const rowMarks = getBlueprintRowMarks(row);
@@ -976,6 +1154,8 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                   (row.attemptCount as number) > 0 &&
                   (row.attemptCount as number) < row.count;
                 const canOr = avail >= 2;
+                const markStep = wholeMarksOnly ? 1 : 0.5;
+                const minMark = wholeMarksOnly ? 1 : 0.5;
 
                 return (
                   <div
@@ -986,7 +1166,6 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                         : 'bg-white/95 border-slate-200/85'
                     }`}
                   >
-                    {/* Header: Type, Avail, Lock, Effective Marks */}
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 min-w-0">
                         <span className="text-xs font-extrabold text-slate-900 truncate">
@@ -1034,7 +1213,6 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                       </div>
                     </div>
 
-                    {/* Pick Qs & Marks Each Steppers */}
                     <div className="grid grid-cols-2 gap-2">
                       <div className="flex items-center justify-between bg-slate-50 rounded-xl px-2 py-1 border border-slate-200/70">
                         <span className="text-[10.5px] font-bold text-slate-500">Pick Qs</span>
@@ -1043,14 +1221,19 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                             type="button"
                             onClick={() => {
                               hapticTap();
-                              updateAutoRow(row.id, (r) => {
-                                const nextCount = Math.max(0, r.count - 1);
-                                const nextAttempt =
-                                  r.attemptCount && r.attemptCount >= nextCount
-                                    ? undefined
-                                    : r.attemptCount;
-                                return { ...r, count: nextCount, attemptCount: nextAttempt };
-                              });
+                              updateAutoRow(
+                                row.id,
+                                (r) => {
+                                  const nextCount = Math.max(0, r.count - 1);
+                                  const nextAttempt =
+                                    r.attemptCount && r.attemptCount >= nextCount
+                                      ? undefined
+                                      : r.attemptCount;
+                                  return { ...r, count: nextCount, attemptCount: nextAttempt };
+                                },
+                                true,
+                                balanceMode !== 'auto-marks'
+                              );
                             }}
                             className="w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center"
                           >
@@ -1063,10 +1246,15 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                             type="button"
                             onClick={() => {
                               hapticTap();
-                              updateAutoRow(row.id, (r, cap) => ({
-                                ...r,
-                                count: Math.min(cap, r.count + 1),
-                              }));
+                              updateAutoRow(
+                                row.id,
+                                (r, cap) => ({
+                                  ...r,
+                                  count: Math.min(cap, r.count + 1),
+                                }),
+                                true,
+                                balanceMode !== 'auto-marks'
+                              );
                             }}
                             className="w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center"
                           >
@@ -1084,7 +1272,7 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                               hapticTap();
                               updateAutoRow(row.id, (r) => ({
                                 ...r,
-                                marksEach: Math.max(0.5, Number((r.marksEach - 0.5).toFixed(1))),
+                                marksEach: Math.max(minMark, Number((r.marksEach - markStep).toFixed(1))),
                               }));
                             }}
                             className="w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center"
@@ -1100,7 +1288,7 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                               hapticTap();
                               updateAutoRow(row.id, (r) => ({
                                 ...r,
-                                marksEach: Math.min(20, Number((r.marksEach + 0.5).toFixed(1))),
+                                marksEach: Math.min(20, Number((r.marksEach + markStep).toFixed(1))),
                               }));
                             }}
                             className="w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center"
@@ -1111,7 +1299,6 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                       </div>
                     </div>
 
-                    {/* Choice Controls: Attempt Any K of N + Per-Section OR */}
                     <div className="flex items-center justify-between gap-2 pt-0.5 flex-wrap">
                       <div className="flex items-center gap-1.5">
                         <button
@@ -1119,13 +1306,18 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                           disabled={row.count < 2}
                           onClick={() => {
                             hapticTap();
-                            updateAutoRow(row.id, (r) => ({
-                              ...r,
-                              attemptCount:
-                                r.attemptCount && r.attemptCount < r.count
-                                  ? undefined
-                                  : Math.max(1, r.count - 2),
-                            }));
+                            updateAutoRow(
+                              row.id,
+                              (r) => ({
+                                ...r,
+                                attemptCount:
+                                  r.attemptCount && r.attemptCount < r.count
+                                    ? undefined
+                                    : Math.max(1, r.count - 2),
+                              }),
+                              true,
+                              balanceMode !== 'auto-marks'
+                            );
                           }}
                           className={`btn-bouncy px-2.5 py-1 rounded-xl text-[10px] font-extrabold border disabled:opacity-40 ${
                             hasAttempt
@@ -1142,10 +1334,15 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                               type="button"
                               onClick={() => {
                                 hapticTap();
-                                updateAutoRow(row.id, (r) => ({
-                                  ...r,
-                                  attemptCount: Math.max(1, (r.attemptCount || 1) - 1),
-                                }));
+                                updateAutoRow(
+                                  row.id,
+                                  (r) => ({
+                                    ...r,
+                                    attemptCount: Math.max(1, (r.attemptCount || 1) - 1),
+                                  }),
+                                  true,
+                                  balanceMode !== 'auto-marks'
+                                );
                               }}
                               className="w-5 h-5 rounded-md bg-white text-emerald-800 flex items-center justify-center"
                             >
@@ -1158,13 +1355,18 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                               type="button"
                               onClick={() => {
                                 hapticTap();
-                                updateAutoRow(row.id, (r) => {
-                                  const nextAtt = (r.attemptCount || 1) + 1;
-                                  return {
-                                    ...r,
-                                    attemptCount: nextAtt >= r.count ? undefined : nextAtt,
-                                  };
-                                });
+                                updateAutoRow(
+                                  row.id,
+                                  (r) => {
+                                    const nextAtt = (r.attemptCount || 1) + 1;
+                                    return {
+                                      ...r,
+                                      attemptCount: nextAtt >= r.count ? undefined : nextAtt,
+                                    };
+                                  },
+                                  true,
+                                  balanceMode !== 'auto-marks'
+                                );
                               }}
                               className="w-5 h-5 rounded-md bg-white text-emerald-800 flex items-center justify-center"
                             >
@@ -1207,149 +1409,14 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                   </div>
                 );
               })}
-            <div className="space-y-2">
-              {autoRows.map((row) => {
-                const avail = availableByType[row.type] || 0;
-                return (
-                  <div
-                    key={row.id}
-                    className="p-2.5 rounded-2xl bg-white/90 border border-slate-200/80 space-y-2"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="text-xs font-extrabold text-slate-900">{row.label}</span>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            avail >= row.count
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : 'bg-amber-50 text-amber-700'
-                          }`}
-                        >
-                          Avail: {avail}
-                        </span>
-                      </div>
-                      <span className="text-xs font-extrabold text-sky-700">
-                        ={formatMarksValue(row.count * row.marksEach)}m
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="flex items-center justify-between bg-slate-50 rounded-xl px-2 py-1 border border-slate-200/70">
-                        <span className="text-[10.5px] font-bold text-slate-500">Pick Qs</span>
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setAutoRows((prev) =>
-                                prev.map((r) =>
-                                  r.id === row.id ? { ...r, count: Math.max(0, r.count - 1) } : r
-                                )
-                              )
-                            }
-                            className="w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center"
-                          >
-                            <Minus className="w-3 h-3" />
-                          </button>
-                          <span className="w-6 text-center text-xs font-extrabold">
-                            {row.count}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setAutoRows((prev) =>
-                                prev.map((r) =>
-                                  r.id === row.id
-                                    ? { ...r, count: Math.min(avail, r.count + 1) }
-                                    : r
-                                )
-                              )
-                            }
-                            className="w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center"
-                          >
-                            <Plus className="w-3 h-3" />
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between bg-slate-50 rounded-xl px-2 py-1 border border-slate-200/70">
-                        <span className="text-[10.5px] font-bold text-slate-500">Marks ea</span>
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setAutoRows((prev) =>
-                                prev.map((r) =>
-                                  r.id === row.id
-                                    ? {
-                                        ...r,
-                                        marksEach: Math.max(
-                                          0.5,
-                                          Number((r.marksEach - 0.5).toFixed(1))
-                                        ),
-                                      }
-                                    : r
-                                )
-                              )
-                            }
-                            className="w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center"
-                          >
-                            <Minus className="w-3 h-3" />
-                          </button>
-                          <span className="w-7 text-center text-xs font-extrabold text-emerald-700">
-                            {formatMarksValue(row.marksEach)}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setAutoRows((prev) =>
-                                prev.map((r) =>
-                                  r.id === row.id
-                                    ? {
-                                        ...r,
-                                        marksEach: Number((r.marksEach + 0.5).toFixed(1)),
-                                      }
-                                    : r
-                                )
-                              )
-                            }
-                            className="w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center"
-                          >
-                            <Plus className="w-3 h-3" />
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
             </div>
           </div>
-        ) : (
+          ) : (
           /* ===== STEP 2B: UPGRADED MANUAL PICKER WITH TARGET MARKS BAR & INLINE MARKS ===== */
           <div className="flex flex-col flex-1 min-h-0">
             <div className="px-4 pt-3 pb-2.5 border-b border-slate-200/70 space-y-2 shrink-0 bg-white/60">
-              {/* Live Target Marks Progress Bar */}
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-[11px] font-extrabold">
-                  <span className="text-slate-700 truncate">
-                    {examName} • {pickedIds.length} Qs picked
-                  </span>
-                  <span
-                    className={
-                      exactMatch
-                        ? 'text-emerald-700'
-                        : overTarget
-                        ? 'text-rose-600'
-                        : 'text-sky-700'
-                    }
-                  >
-                    {formatMarksValue(manualPickedMarks)} / {targetMarks} Marks
-                    {exactMatch ? ' ✓' : overTarget ? ' (Over)' : ''}
-                  </span>
-                </div>
-                <div className="w-full h-2 rounded-full bg-slate-200/80 overflow-hidden">
-                  {/* Sticky Manual Live Marks Pill */}
-            <div className="sticky top-0 z-20 -mx-1 px-3 py-2.5 rounded-2xl bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-sm space-y-1.5">
+              {/* Sticky Manual Live Marks Pill */}
+            <div className="sticky top-0 z-20 -mx-1 px-3 py-2.5 rounded-2xl bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-sm space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <div className="text-xs font-extrabold text-slate-900">
                   Selected: {pickedIds.length} Qs •{' '}
@@ -1373,6 +1440,7 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                     : `+${formatMarksValue(liveManualTotalMarks - targetMarks)}m over`}
                 </span>
               </div>
+
               <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
                 <div
                   className={`h-full rounded-full transition-all ${
@@ -1387,20 +1455,93 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                   }}
                 />
               </div>
-            </div>
 
-            <div
-                    className={`h-full rounded-full transition-all duration-200 ${
-                      exactMatch
-                        ? 'bg-emerald-500'
-                        : overTarget
-                        ? 'bg-rose-500'
-                        : 'bg-gradient-to-r from-sky-500 to-emerald-500'
-                    }`}
-                    style={{ width: `${progressPct}%` }}
-                  />
-                </div>
+              {/* Manual Smart Actions */}
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={handleManualAutoFillRemaining}
+                  className="btn-bouncy px-2.5 py-1.5 rounded-xl bg-slate-900 text-white text-[10px] font-extrabold flex items-center gap-1"
+                >
+                  <Sparkles className="w-3 h-3 text-emerald-400" />
+                  Auto-Fill Remaining
+                </button>
+
+                <button
+                  type="button"
+                  disabled={pickedIds.length === 0}
+                  onClick={handleManualBalanceMarks}
+                  className="btn-bouncy px-2.5 py-1.5 rounded-xl bg-sky-50 border border-sky-200 text-sky-800 text-[10px] font-extrabold disabled:opacity-40"
+                >
+                  ⚖️ Balance Marks
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticTap();
+                    setWholeMarksOnly(!wholeMarksOnly);
+                  }}
+                  className={`px-2 py-1.5 rounded-xl text-[10px] font-extrabold border ${
+                    wholeMarksOnly
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                      : 'bg-white border-slate-200 text-slate-500'
+                  }`}
+                >
+                  {wholeMarksOnly ? 'Whole ✓' : '½m'}
+                </button>
+
+                {pickedIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      hapticTap();
+                      setPickedIds([]);
+                      setMarksByBankId({});
+                    }}
+                    className="ml-auto px-2 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-extrabold"
+                  >
+                    Clear
+                  </button>
+                )}
               </div>
+
+              {/* 1-Tap Bulk Marks by Type for Picked Questions */}
+              {manualPickedByType.length > 0 && (
+                <div className="flex items-center gap-1.5 overflow-x-auto pt-0.5">
+                  {manualPickedByType.map(([type, items]) => {
+                    const currM =
+                      marksByBankId[items[0].id] ?? (Number(items[0].question.marks) || 1);
+                    return (
+                      <div
+                        key={type}
+                        className="shrink-0 flex items-center gap-1 px-2 py-1 rounded-xl bg-slate-50 border border-slate-200/80 text-[10px] font-extrabold text-slate-700"
+                      >
+                        <span className="uppercase">{type}</span>
+                        <span className="text-slate-400">({items.length})</span>
+                        <button
+                          type="button"
+                          onClick={() => setBulkMarksForManualType(type, -1)}
+                          className="w-4 h-4 rounded bg-white border border-slate-200 flex items-center justify-center"
+                        >
+                          <Minus className="w-2.5 h-2.5" />
+                        </button>
+                        <span className="text-emerald-700 min-w-[20px] text-center">
+                          {formatMarksValue(currM)}m
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setBulkMarksForManualType(type, 1)}
+                          className="w-4 h-4 rounded bg-white border border-slate-200 flex items-center justify-center"
+                        >
+                          <Plus className="w-2.5 h-2.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
 
               {/* Search Questions */}
               <div className="relative">

@@ -82,10 +82,9 @@ jobs:
           tag_name: v${{ steps.pkg.outputs.version }}
           name: AltumPaper v${{ steps.pkg.outputs.version }}
           body: |
-            - Smart Auto-Balancer (v7.3): Automatically calculates & live-adjusts MCQ, Fill-ups, T/F, Short & Long question counts to stay locked on your exact Target Marks (plus Lock/Unlock per section & 1-tap Auto-Fill)
-            - Fixed Target Marks Input (no more stuck 0100 bug) + added 100m quick chip
-            - Sticky Live Marks Progress Pill in both Auto Builder & Manual Question Picker (shows Selected / Target, remaining marks & live progress bar)
-            - Per-Section "Attempt Any K of N" (e.g. pick 12 Short Qs, attempt any 8 with automatic marks & bilingual instruction)
-            - Per-Section "+ OR Choice" toggle for Short, Very Short, Long, and all other question sections
+            - Smart Auto-Fill v2 (v7.4): 3 solver modes — Full Smart (designs counts + marks), Auto Marks (you set counts, solver sets clean marks), and Auto Counts (realistic teacher caps, never dumps 15 of everything)
+            - Whole Marks Only toggle (no more 79½/80m) & 4 Paper Vibes (Balanced, Junior, Senior, Compact)
+            - Full Manual Mode Overhaul: Sticky live marks progress pill, Auto-Fill Remaining, Balance Marks across hand-picked questions & 1-tap Bulk Marks by Type
+            - Fixed duplicate Blueprint Rows rendering bug in Auto Paper Builder
           files: AltumPaper-v${{ steps.pkg.outputs.version }}.apk
           make_latest: true
