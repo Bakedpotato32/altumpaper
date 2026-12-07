@@ -82,11 +82,10 @@ jobs:
           tag_name: v${{ steps.pkg.outputs.version }}
           name: AltumPaper v${{ steps.pkg.outputs.version }}
           body: |
-            - Anti-Cheating Multi-Set Generator (Set A/B/C/D + Master Answer Key), 2-Up Paper-Saver Print, Fit-to-Page Squeezer, Watermark, Font Packs & Invigilator Sign Box
-            - Exam Room Printables: Printable OMR Bubble Sheet, Attendance & Marks Register PDF, Exam Date Sheet / Timetable PDF & 1-Tap Native Share
-            - Classroom Projector Quiz Mode (Live Slides + Countdown Timer), Colorful Glassmorphic Study Notes PDF & Board-Style Marking Scheme Rubric
-            - Smart Book Bank: Starred Important/PYQ tags, Difficulty Ratio Auto-Generator, Live Chapter Weightage Stats & Smart Duplicate Cleaner
-            - Pro Editor & Primary Tools: 4:3 Monochrome Diagram Annotator/Sketchpad, Science/Maths/IT-402 Formula Bar, 1-Tap Blank-Maker & LKG-Class 2 Worksheet Generators
-            - School Admin Hub: 1-Tap Switch School & Clone, Exam Season Checklist Dashboard & Vault Storage Meter with B&W Diagram Optimizer
+            - Complete Human-First UI Overhaul (v7.2): Refined liquid-glass surfaces, crisp hairline borders & unified calm frosted modals app-wide
+            - Dedicated Export & Share Hub: 1-tap A4 PDF Export with 2-Up Paper-Saver toggle, WhatsApp/Print Shop Share, Sets A/B/C/D, Study Notes & Marking Scheme
+            - Clean 5-Action Floating A4 Studio Dock (+ Add, Style, Tools, Export, Find) with zero clutter over the A4 canvas
+            - Focused Classroom & School Tools Hub (Projector Quiz, OMR Sheet, Attendance Register, Date Sheet, Marks Check & School Admin)
+            - Plain-English labels & smoother touch navigation across Home, Books, Saved Papers & A4 Studio
           files: AltumPaper-v${{ steps.pkg.outputs.version }}.apk
           make_latest: true

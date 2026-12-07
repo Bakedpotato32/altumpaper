@@ -230,3 +230,85 @@ body {
     page-break-inside: avoid;
   }
 }
+
+
+/* v7.2 Human-First Liquid Glass Polish */
+.liquid-surface {
+  background: rgba(255, 255, 255, 0.86) !important;
+  backdrop-filter: blur(18px) saturate(165%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(165%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.92) !important;
+  box-shadow: 0 8px 28px -8px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9) !important;
+}
+
+.glass-sheet {
+  background: rgba(248, 250, 252, 0.94) !important;
+  backdrop-filter: blur(24px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(180%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.95) !important;
+  box-shadow: 0 22px 50px -12px rgba(15, 23, 42, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.95) !important;
+}
+
+.glass-input {
+  background: rgba(255, 255, 255, 0.96) !important;
+  border: 1px solid rgba(203, 213, 225, 0.85) !important;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.glass-input:focus {
+  outline: none !important;
+  border-color: #10b981 !important;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.14) !important;
+}
+
+.glass-pill {
+  background: rgba(255, 255, 255, 0.88) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05) !important;
+}
+
+.btn-bouncy {
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.btn-bouncy:active {
+  transform: scale(0.97);
+}
+
+
+/* v7.2 Batch 2: App-Wide Calm Hierarchy */
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+/* Unified calm frosted cards across Home, Digitizer & Vault */
+.glass-card,
+.altum-card {
+  background: rgba(255, 255, 255, 0.88) !important;
+  backdrop-filter: blur(16px) saturate(150%) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(150%) !important;
+  border: 1px solid rgba(226, 232, 240, 0.88) !important;
+  box-shadow: 0 6px 22px -10px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.92) !important;
+}
+
+/* Calm floating bottom navigation bar */
+nav.fixed.bottom-0,
+div.fixed.bottom-0.inset-x-0.z-50 {
+  background: rgba(255, 255, 255, 0.86) !important;
+  backdrop-filter: blur(22px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(180%) !important;
+  border-top: 1px solid rgba(226, 232, 240, 0.85) !important;
+  box-shadow: 0 -8px 28px -12px rgba(15, 23, 42, 0.09) !important;
+}
+
+/* Hide noisy scrollbars on horizontal chip bars while keeping touch scroll smooth */
+.overflow-x-auto::-webkit-scrollbar {
+  display: none;
+}
+.overflow-x-auto {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

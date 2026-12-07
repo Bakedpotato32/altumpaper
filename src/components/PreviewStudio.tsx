@@ -75,6 +75,7 @@ import { QuickFindModal } from './QuickFindModal';
 import type { QuickActionId } from './QuickFindModal';
 import { SchoolAdminHubModal } from './SchoolAdminHubModal';
 import { StudioAddSheet } from './StudioAddSheet';
+import { ExportHubSheet } from './ExportHubSheet';
 import { ToolsHubSheet } from './ToolsHubSheet';
 import { ExamPrintablesModal } from './ExamPrintablesModal';
 import { HandoutsModal } from './HandoutsModal';
@@ -225,6 +226,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   const [showQuickFind, setShowQuickFind] = useState(false);
   const [showAddSheet, setShowAddSheet] = useState(false);
   const [showToolsHub, setShowToolsHub] = useState(false);
+  const [showExportHub, setShowExportHub] = useState(false);
   const [printablesTab, setPrintablesTab] = useState<'omr' | 'register' | 'datesheet'>('omr');
   const [diagramTarget, setDiagramTarget] = useState<{
     secId: string;
@@ -3976,19 +3978,19 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         onToast={onToast}
       />
 
-      {/* v7.1 Calm Floating 4-Button A4 Studio Dock */}
+      {/* v7.2 Calm Floating A4 Studio Dock */}
       {!activeSelection && !isReviewMode && (
-        <div className="no-print fixed bottom-24 inset-x-3 z-40 flex justify-center pointer-events-none">
-          <div className="pointer-events-auto glass-sheet rounded-full px-2 py-1.5 shadow-xl shadow-slate-900/10 border border-white/90 flex items-center gap-1">
+        <div className="no-print fixed bottom-24 inset-x-2 z-40 flex justify-center pointer-events-none">
+          <div className="pointer-events-auto glass-sheet rounded-full px-1.5 py-1.5 shadow-xl shadow-slate-900/12 border border-white/95 flex items-center gap-1">
             <button
               type="button"
               onClick={() => {
                 hapticTap();
                 setShowAddSheet(true);
               }}
-              className="btn-bouncy px-3.5 py-2 rounded-full bg-slate-900 text-white text-xs font-extrabold flex items-center gap-1"
+              className="btn-bouncy px-3 py-2 rounded-full bg-slate-900 text-white text-[11.5px] font-extrabold"
             >
-              <span>+ Add</span>
+              + Add
             </button>
 
             <button
@@ -3997,7 +3999,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                 hapticTap();
                 setShowPolishSheet(true);
               }}
-              className="btn-bouncy px-3.5 py-2 rounded-full bg-white text-slate-800 border border-slate-200/80 text-xs font-extrabold"
+              className="btn-bouncy px-3 py-2 rounded-full bg-white text-slate-800 border border-slate-200/80 text-[11.5px] font-extrabold"
             >
               Style
             </button>
@@ -4008,9 +4010,20 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                 hapticTap();
                 setShowToolsHub(true);
               }}
-              className="btn-bouncy px-3.5 py-2 rounded-full bg-white text-slate-800 border border-slate-200/80 text-xs font-extrabold"
+              className="btn-bouncy px-3 py-2 rounded-full bg-white text-slate-800 border border-slate-200/80 text-[11.5px] font-extrabold"
             >
               Tools
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap();
+                setShowExportHub(true);
+              }}
+              className="btn-bouncy px-3.5 py-2 rounded-full bg-gradient-to-r from-emerald-500 to-sky-500 text-white text-[11.5px] font-extrabold shadow-sm"
+            >
+              Export
             </button>
 
             <button
@@ -4020,13 +4033,39 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                 setShowQuickFind(true);
               }}
               aria-label="Find any tool"
-              className="btn-bouncy px-3 py-2 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-extrabold"
+              className="btn-bouncy w-9 h-9 rounded-full bg-slate-100 text-slate-700 border border-slate-200/80 text-xs font-extrabold flex items-center justify-center"
             >
-              🔍 Find
+              🔍
             </button>
           </div>
         </div>
       )}
+
+      <ExportHubSheet
+        isOpen={showExportHub}
+        paperTitle={`${paper.meta.className} • ${paper.meta.subject} (${paper.meta.examName})`}
+        twoUpMode={Boolean(paper.layout.twoUpMode)}
+        onClose={() => setShowExportHub(false)}
+        onToggleTwoUp={(v) =>
+          onUpdatePaper((prev) => ({
+            ...prev,
+            layout: { ...prev.layout, twoUpMode: v },
+          }))
+        }
+        onExportPdf={() => {
+          window.print();
+        }}
+        onSharePaper={async () => {
+          const text = buildPaperShareText(paper);
+          const res = await shareViaNativeSheet({
+            title: `${paper.meta.schoolName} - ${paper.meta.examName}`,
+            text,
+          });
+          if (res.shared) onToast('Shared paper (' + res.method + ')!');
+        }}
+        onOpenMultiSet={() => setShowMultiSetModal(true)}
+        onOpenHandouts={() => setShowHandoutsModal(true)}
+      />
 
       <QuickFindModal
         isOpen={showQuickFind}
