@@ -58,7 +58,7 @@ export function generateStudyNotesHtml(
   opts: {
     showAnswers: boolean;
     subtitle: string;
-    accentTheme: 'vibrant' | 'ocean' | 'sunset';
+    accentTheme: 'vibrant' | 'ocean' | 'sunset' | 'monochrome';
   }
 ): string {
   const isHi = paper.meta.language === 'hi';
@@ -78,7 +78,13 @@ export function generateStudyNotesHtml(
       bg: 'linear-gradient(180deg, #fdf2f8 0%, #fffbeb 100%)',
       badges: ['#ec4899', '#f59e0b', '#e11d48', '#ea580c'],
     },
+    monochrome: {
+      hero: '#ffffff',
+      bg: '#ffffff',
+      badges: ['#111111', '#111111', '#111111', '#111111'],
+    },
   };
+  const isMono = opts.accentTheme === 'monochrome';
   const pal = palettes[opts.accentTheme];
 
   let qCounter = 1;
@@ -233,6 +239,16 @@ export function generateStudyNotesHtml(
     padding: 1px 7px; border-radius: 99px; text-transform: uppercase; flex-shrink: 0;
   }
   .footer { text-align: center; font-size: 8pt; font-weight: 700; color: #64748b; margin-top: 12px; }
+
+  ${isMono ? `
+  body { background: #ffffff !important; color: #000000 !important; }
+  .hero { background: #ffffff !important; color: #000000 !important; border: 2px solid #000000 !important; box-shadow: none !important; }
+  .hero-badge { background: #ffffff !important; color: #000000 !important; border: 1.5px solid #000000 !important; }
+  .sec-banner, .q-card, .word-bank, .ans-pill, .ar-box { background: #ffffff !important; border: 1.2px solid #000000 !important; box-shadow: none !important; color: #000000 !important; }
+  .wb-chip, .q-marks { background: #f3f4f6 !important; color: #000000 !important; border: 1px solid #000000 !important; }
+  .ans-tag, .q-num { background: #000000 !important; color: #ffffff !important; }
+  .code-box { background: #f8fafc !important; color: #000000 !important; border: 1px solid #000000 !important; }
+  ` : ''}
 </style></head><body>
   <div class="hero">
     <div>
@@ -257,8 +273,17 @@ export function generateMarkingSchemeHtml(
   opts: {
     showStepBreakdown: boolean;
     includeTeacherNotesCol: boolean;
+    colorMode?: 'monochrome' | 'colorful';
+    accentTheme?: 'vibrant' | 'ocean' | 'sunset';
   }
 ): string {
+  const rubricColorful = opts.colorMode === 'colorful';
+  const rubricPalettes = {
+    vibrant: { hero: 'linear-gradient(135deg, #10b981 0%, #0ea5e9 55%, #ec4899 100%)', accent: '#0284c7', tint: '#f0f9ff', border: '#bae6fd' },
+    ocean: { hero: 'linear-gradient(135deg, #0284c7 0%, #14b8a6 100%)', accent: '#0d9488', tint: '#f0fdfa', border: '#99f6e4' },
+    sunset: { hero: 'linear-gradient(135deg, #ec4899 0%, #f59e0b 100%)', accent: '#e11d48', tint: '#fff1f2', border: '#fecdd3' },
+  };
+  const rPal = rubricPalettes[opts.accentTheme || 'vibrant'];
   const isHi = paper.meta.language === 'hi';
   let qNo = 1;
 
@@ -336,6 +361,15 @@ export function generateMarkingSchemeHtml(
   .or-ans { margin-top: 4px; padding-top: 3px; border-top: 0.5px dotted #666; font-size: 8.5pt; }
   .notes-col { min-width: 90px; }
   .footer { margin-top: 16px; display: flex; justify-content: space-between; font-size: 9pt; font-weight: 800; }
+
+  ${rubricColorful ? `
+  .hdr { background: ${rPal.hero}; color: #ffffff; border: none !important; border-radius: 16px; padding: 14px 16px !important; margin-bottom: 12px; }
+  .hdr * { color: #ffffff !important; }
+  .sec-hdr { background: ${rPal.tint} !important; color: ${rPal.accent} !important; border: 1.5px solid ${rPal.border} !important; border-radius: 10px; }
+  table { border-color: ${rPal.border} !important; }
+  th { background: ${rPal.tint} !important; color: #0f172a !important; border-color: ${rPal.border} !important; }
+  td { border-color: #e2e8f0 !important; }
+  ` : ''}
 </style></head><body>
   <div class="header">
     <div class="school">${esc(paper.meta.schoolName)}</div>

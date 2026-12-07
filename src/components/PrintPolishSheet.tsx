@@ -125,6 +125,8 @@ export const PrintPolishSheet: React.FC<PrintPolishSheetProps> = ({
   const studentStripOn = layout.showStudentStrip ?? Boolean(layout.worksheetMode);
   const sectionMarksOn = layout.showSectionMarks !== false;
   const ptoOn = layout.showPtoFooter !== false;
+  const runningHeaderOn = layout.showRunningHeader !== false;
+  const footerOn = layout.showFooter !== false;
 
   const watermarkPresets = [
     '',
@@ -438,6 +440,28 @@ export const PrintPolishSheet: React.FC<PrintPolishSheetProps> = ({
               }
             />
             <SettingRow
+              title="Running Header (Pages 2+)"
+              subtitle="Repeats school, class & subject at top of every new page"
+              right={
+                <IosSwitch
+                  checked={runningHeaderOn}
+                  onChange={(v) => onUpdateLayout({ showRunningHeader: v })}
+                  ariaLabel="Running Header"
+                />
+              }
+            />
+            <SettingRow
+              title="Page Footer (Page X of Y)"
+              subtitle="Prints subject, page numbers & footer bar on every page"
+              right={
+                <IosSwitch
+                  checked={footerOn}
+                  onChange={(v) => onUpdateLayout({ showFooter: v })}
+                  ariaLabel="Page Footer"
+                />
+              }
+            />
+                        <SettingRow
               title="P.T.O. Footer"
               subtitle="Automatically printed on multi-page papers"
               right={

@@ -369,7 +369,12 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   const showOmrStrip = Boolean(layout.showOmrStrip);
   const showBlueprintSummary = Boolean(layout.showBlueprintSummary);
   const showRunningHeader = layout.showRunningHeader !== false;
-  const showWatermark = Boolean(layout.showWatermark);
+  const showStudentStrip = layout.showStudentStrip ?? isWorksheet;
+  const showInvigilatorBox = Boolean(layout.showInvigilatorBox);
+  const showPtoFooter = layout.showPtoFooter !== false;
+  const activeWatermarkText =
+    (layout.watermarkText || '').trim() || (layout.showWatermark ? meta.schoolName : '');
+  const showWatermark = Boolean(activeWatermarkText);
   const showFooter = layout.showFooter !== false;
   const appendRoughWorkPage = Boolean(layout.appendRoughWorkPage);
   const hasRoughWorkPage = !layout.twoUp && !layout.showAnswerKey && appendRoughWorkPage && pages.length % 2 === 1;
@@ -555,6 +560,9 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
     layout.columns,
     showRunningHeader,
     showFooter,
+    showStudentStrip,
+    showInvigilatorBox,
+    showPtoFooter,
   ]);
 
   useEffect(() => {
@@ -1201,7 +1209,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   };
 
   const renderStudentStrip = () => {
-    if (!isWorksheet || layout.showAnswerKey || headerStyle === 'cbse') return null;
+    if (!showStudentStrip || layout.showAnswerKey || headerStyle === 'cbse') return null;
     return (
       <div
         className="flex items-center justify-between gap-4 border-t border-black mt-1.5 pt-1.5 font-bold"
@@ -1224,11 +1232,11 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
       return (
         <div className="border-b-[1.4pt] border-black pb-2 mb-2.5">
           <div className="flex justify-between items-center text-[8.5pt] font-bold mb-1 gap-2">
-            <span>{isWorksheet ? 'Name: ________________________' : 'Roll No.: ______________'}</span>
+            <span>{showStudentStrip ? (isHi ? 'नाम: ________________________' : 'Name: ________________________') : (isHi ? 'अनुक्रमांक: ______________' : 'Roll No.: ______________')}</span>
             {renderSetBadge()}
             <span>
-              {isWorksheet
-                ? 'Roll No.: _________'
+              {showStudentStrip
+                ? (isHi ? 'अनुक्रमांक: _________' : 'Roll No.: _________')
                 : meta.date
                 ? `Date: ${meta.date}`
                 : `Session: ${meta.session}`}
@@ -1438,9 +1446,43 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               : isHi
               ? '*** शुभकामनाएँ ***'
               : '*** All The Best ***'
-            : isHi
-            ? 'कृ.पृ.उ. (P.T.O.)'
-            : 'P.T.O.'}
+            : showPtoFooter
+            ? isHi
+              ? 'कृ.पृ.उ. (P.T.O.)'
+              : 'P.T.O.'
+            : ''}
+        </div>
+      </div>
+    );
+  };
+
+  // Invigilator & Principal Signature + Marks Obtained Box (final page)
+  const renderInvigilatorBox = () => {
+    if (!showInvigilatorBox || layout.showAnswerKey) return null;
+    return (
+      <div
+        className="mt-2 mb-1.5 border border-black px-2.5 py-2 shrink-0"
+        style={{ fontSize: `${Math.max(8, layout.fontSize - 1.4)}pt` }}
+      >
+        <div className="grid grid-cols-3 gap-3 items-end font-bold">
+          <div>
+            <div className="mb-2">{isHi ? 'प्राप्तांक:' : 'Marks Obtained:'}</div>
+            <div className="border-b border-black text-right pr-1 pb-0.5">
+              / {formatMarksValue(meta.maxMarks)}
+            </div>
+          </div>
+          <div className="text-center">
+            <div className="h-5" />
+            <div className="border-t border-black pt-0.5">
+              {isHi ? 'कक्ष निरीक्षक हस्ताक्षर' : "Invigilator's Sign"}
+            </div>
+          </div>
+          <div className="text-center">
+            <div className="h-5" />
+            <div className="border-t border-black pt-0.5">
+              {isHi ? 'प्रधानाचार्य हस्ताक्षर' : "Principal's Sign"}
+            </div>
+          </div>
         </div>
       </div>
     );
@@ -2235,7 +2277,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                         color: '#000000',
                       }}
                     >
-                      {meta.schoolName}
+                      {activeWatermarkText}
                     </div>
                   </div>
                 )}
@@ -2264,6 +2306,9 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                       );
                     })}
                   </div>
+
+                  {/* Invigilator & Principal Sign Box on Final Page */}
+                  {pageIdx === totalPages - 1 && renderInvigilatorBox()}
 
                   {/* Smart Per-Page Footer */}
                   {showFooter && renderPageFooter(pageIdx, totalPages)}

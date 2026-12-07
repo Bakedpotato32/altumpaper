@@ -82,9 +82,9 @@ jobs:
           tag_name: v${{ steps.pkg.outputs.version }}
           name: AltumPaper v${{ steps.pkg.outputs.version }}
           body: |
-            - Smart Auto-Fill v2 (v7.4): 3 solver modes — Full Smart (designs counts + marks), Auto Marks (you set counts, solver sets clean marks), and Auto Counts (realistic teacher caps, never dumps 15 of everything)
-            - Whole Marks Only toggle (no more 79½/80m) & 4 Paper Vibes (Balanced, Junior, Senior, Compact)
-            - Full Manual Mode Overhaul: Sticky live marks progress pill, Auto-Fill Remaining, Balance Marks across hand-picked questions & 1-tap Bulk Marks by Type
-            - Fixed duplicate Blueprint Rows rendering bug in Auto Paper Builder
+            - Fixed Student Name & Roll Strip, Invigilator & Principal Sign Box (Marks Obtained + Signatures), Subtle Print Watermark (CONFIDENTIAL / PRE-BOARD / School Name) & P.T.O. Footer toggles in Paper Style
+            - Added dedicated Running Header (Pages 2+) and Page Footer (Page X of Y) switches in Paper Style -> Header & Footer
+            - Direct A4 PDF Export for Study Notes & Marking Scheme (saves straight to Downloads on Android & Web, not just Print)
+            - Colorful & Monochrome (B&W ink-saving) modes for both Study Notes and Marking Scheme
           files: AltumPaper-v${{ steps.pkg.outputs.version }}.apk
           make_latest: true

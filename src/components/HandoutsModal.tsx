@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import {
-  BookMarked,
   CheckSquare,
+  Download,
+  Loader2,
+  Palette,
   Printer,
   Share2,
   Sparkles,
@@ -12,6 +14,7 @@ import {
   generateMarkingSchemeHtml,
   generateStudyNotesHtml,
 } from '../lib/handoutsEngine';
+import { exportHtmlToPDF } from '../lib/pdfExport';
 import { printHtmlDocument, shareViaNativeSheet } from '../lib/printablesEngine';
 import type { ExamPaper } from '../lib/types';
 
@@ -29,11 +32,13 @@ export const HandoutsModal: React.FC<HandoutsModalProps> = ({
   onToast,
 }) => {
   const [tab, setTab] = useState<'notes' | 'rubric'>('notes');
+  const [colorMode, setColorMode] = useState<'colorful' | 'monochrome'>('colorful');
+  const [notesTheme, setNotesTheme] = useState<'vibrant' | 'ocean' | 'sunset'>('vibrant');
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
 
   // Study Notes options
   const [notesSubtitle, setNotesSubtitle] = useState('Chapter Revision & Important Q&A');
   const [notesShowAnswers, setNotesShowAnswers] = useState(true);
-  const [notesTheme, setNotesTheme] = useState<'vibrant' | 'ocean' | 'sunset'>('vibrant');
 
   // Marking Scheme options
   const [rubricSteps, setRubricSteps] = useState(true);
@@ -45,31 +50,53 @@ export const HandoutsModal: React.FC<HandoutsModalProps> = ({
     generateStudyNotesHtml(paper, {
       showAnswers: notesShowAnswers,
       subtitle: notesSubtitle,
-      accentTheme: notesTheme,
+      accentTheme: colorMode === 'monochrome' ? 'monochrome' : notesTheme,
     });
 
   const buildRubricHtml = () =>
     generateMarkingSchemeHtml(paper, {
       showStepBreakdown: rubricSteps,
       includeTeacherNotesCol: rubricNotesCol,
+      colorMode,
+      accentTheme: notesTheme,
     });
+
+  const getCurrentHtml = () => (tab === 'notes' ? buildNotesHtml() : buildRubricHtml());
+
+  const getBaseFilename = () => {
+    const prefix = tab === 'notes' ? 'StudyNotes' : 'MarkingScheme';
+    const styleTag = colorMode === 'monochrome' ? 'BW' : 'Color';
+    return `${prefix}_${styleTag}_${paper.meta.className}_${paper.meta.subject}`.replace(/s+/g, '_');
+  };
+
+  const handleSavePdf = async () => {
+    if (isExportingPdf) return;
+    hapticSuccess();
+    setIsExportingPdf(true);
+    try {
+      const res = await exportHtmlToPDF(getCurrentHtml(), getBaseFilename());
+      onToast(`Saved PDF: ${res.savedPath}`);
+    } catch (err) {
+      console.error(err);
+      onToast('Could not generate PDF. Try Print instead.');
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
 
   const handlePrint = () => {
     hapticSuccess();
-    const html = tab === 'notes' ? buildNotesHtml() : buildRubricHtml();
-    if (!printHtmlDocument(html)) onToast('Could not open print dialog.');
+    if (!printHtmlDocument(getCurrentHtml())) onToast('Could not open print dialog.');
   };
 
   const handleShare = async () => {
     hapticTap();
     const isNotes = tab === 'notes';
-    const html = isNotes ? buildNotesHtml() : buildRubricHtml();
-    const prefix = isNotes ? 'StudyNotes' : 'MarkingScheme';
     const res = await shareViaNativeSheet({
       title: `${isNotes ? 'Study Notes' : 'Marking Scheme'} - ${paper.meta.className} ${paper.meta.subject}`,
       text: `${paper.meta.schoolName} • ${paper.meta.className} ${paper.meta.subject}`,
-      filename: `${prefix}_${paper.meta.className}_${paper.meta.subject}.html`.replace(/\s+/g, '_'),
-      content: html,
+      filename: `${getBaseFilename()}.html`,
+      content: getCurrentHtml(),
       mimeType: 'text/html',
     });
     if (res.shared) onToast(`Shared (${res.method})!`);
@@ -115,7 +142,7 @@ export const HandoutsModal: React.FC<HandoutsModalProps> = ({
                 tab === 'notes' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600'
               }`}
             >
-              <Sparkles className="w-3.5 h-3.5" /> Colorful Notes
+              <Sparkles className="w-3.5 h-3.5" /> Study Notes
             </button>
             <button
               type="button"
@@ -132,15 +159,93 @@ export const HandoutsModal: React.FC<HandoutsModalProps> = ({
           </div>
         </div>
 
-        <div className="p-4 space-y-3.5 overflow-y-auto flex-1">
+        <div className="p-4 space-y-3 overflow-y-auto flex-1">
+          {/* Colorful vs Monochrome Selector (works for BOTH Notes & Rubric) */}
+          <div className="space-y-1.5">
+            <label className="text-[11px] font-extrabold text-slate-500 ml-1 flex items-center gap-1">
+              <Palette className="w-3.5 h-3.5" /> Print &amp; PDF Style
+            </label>
+            <div className="grid grid-cols-2 gap-1.5 bg-slate-100/90 p-1 rounded-2xl">
+              <button
+                type="button"
+                onClick={() => {
+                  hapticTap();
+                  setColorMode('colorful');
+                }}
+                className={`py-2 rounded-xl text-xs font-extrabold transition-all ${
+                  colorMode === 'colorful'
+                    ? 'bg-gradient-to-r from-emerald-500 via-sky-500 to-pink-500 text-white shadow-sm'
+                    : 'text-slate-600'
+                }`}
+              >
+                ✨ Colorful
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  hapticTap();
+                  setColorMode('monochrome');
+                }}
+                className={`py-2 rounded-xl text-xs font-extrabold transition-all ${
+                  colorMode === 'monochrome'
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'text-slate-600'
+                }`}
+              >
+                🖨️ Monochrome (B&amp;W)
+              </button>
+            </div>
+          </div>
+
+          {colorMode === 'colorful' && (
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-extrabold text-slate-500 ml-1">
+                Color Palette
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    {
+                      id: 'vibrant',
+                      label: 'Altum Mix',
+                      grad: 'from-emerald-500 via-sky-500 to-pink-500',
+                    },
+                    {
+                      id: 'ocean',
+                      label: 'Ocean Mint',
+                      grad: 'from-sky-600 to-teal-500',
+                    },
+                    {
+                      id: 'sunset',
+                      label: 'Berry Gold',
+                      grad: 'from-pink-500 to-amber-500',
+                    },
+                  ] as const
+                ).map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => {
+                      hapticTap();
+                      setNotesTheme(p.id);
+                    }}
+                    className={`btn-bouncy p-2 rounded-2xl border text-center space-y-1.5 ${
+                      notesTheme === p.id
+                        ? 'border-slate-900 bg-white shadow-sm'
+                        : 'border-slate-200 bg-white/70'
+                    }`}
+                  >
+                    <div className={`h-2.5 rounded-full bg-gradient-to-r ${p.grad}`} />
+                    <div className="text-[11px] font-extrabold text-slate-800">{p.label}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {tab === 'notes' ? (
             <>
-              <div className="p-3 rounded-2xl bg-gradient-to-r from-emerald-50 via-sky-50 to-pink-50 border border-sky-200/80 text-xs font-bold text-slate-700">
-                Exports a colorful, glassmorphic student revision handout—separate from your
-                strictly monochrome exam paper.
-              </div>
-
-              <div>
+              <div className="space-y-1">
                 <label className="text-[11px] font-extrabold text-slate-500 ml-1">
                   Handout Subtitle
                 </label>
@@ -148,38 +253,8 @@ export const HandoutsModal: React.FC<HandoutsModalProps> = ({
                   type="text"
                   value={notesSubtitle}
                   onChange={(e) => setNotesSubtitle(e.target.value)}
-                  className="glass-input w-full rounded-xl px-3 py-2 text-xs font-bold mt-0.5"
+                  className="glass-input w-full rounded-2xl px-3.5 py-2.5 text-xs font-extrabold text-slate-800"
                 />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-extrabold text-slate-700">Color Palette</label>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(
-                    [
-                      { id: 'vibrant', label: 'Altum Mix', cls: 'from-emerald-500 via-sky-500 to-pink-500' },
-                      { id: 'ocean', label: 'Ocean Mint', cls: 'from-sky-500 to-teal-500' },
-                      { id: 'sunset', label: 'Berry Gold', cls: 'from-pink-500 to-amber-500' },
-                    ] as const
-                  ).map((th) => (
-                    <button
-                      key={th.id}
-                      type="button"
-                      onClick={() => {
-                        hapticTap();
-                        setNotesTheme(th.id);
-                      }}
-                      className={`btn-bouncy p-2 rounded-2xl border text-center space-y-1.5 ${
-                        notesTheme === th.id
-                          ? 'border-slate-900 ring-2 ring-slate-900/20 bg-white'
-                          : 'border-slate-200 bg-white/70'
-                      }`}
-                    >
-                      <div className={`h-3 rounded-full bg-gradient-to-r ${th.cls}`} />
-                      <div className="text-[10.5px] font-extrabold text-slate-800">{th.label}</div>
-                    </button>
-                  ))}
-                </div>
               </div>
 
               <button
@@ -197,7 +272,7 @@ export const HandoutsModal: React.FC<HandoutsModalProps> = ({
                 <div>
                   <div className="text-xs font-extrabold">Include Solved Answers</div>
                   <div className="text-[10.5px] opacity-75">
-                    Turn OFF to print as a colorful student practice worksheet
+                    Turn OFF to export as a student practice worksheet
                   </div>
                 </div>
                 <span
@@ -211,14 +286,6 @@ export const HandoutsModal: React.FC<HandoutsModalProps> = ({
             </>
           ) : (
             <>
-              <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-700 flex items-start gap-2">
-                <BookMarked className="w-4 h-4 text-slate-700 shrink-0 mt-0.5" />
-                <span>
-                  Generates a crisp monochrome Teacher&apos;s Marking Scheme with step-wise value
-                  points so you can grade answer scripts faster.
-                </span>
-              </div>
-
               <button
                 type="button"
                 onClick={() => {
@@ -276,22 +343,43 @@ export const HandoutsModal: React.FC<HandoutsModalProps> = ({
           )}
         </div>
 
-        <div className="p-3.5 border-t border-slate-200/70 bg-white/85 shrink-0 grid grid-cols-2 gap-2">
+        {/* Footer Actions: Direct Save PDF + Print + Share */}
+        <div className="p-3.5 border-t border-slate-200/70 bg-white/85 shrink-0 space-y-2">
           <button
             type="button"
-            onClick={handleShare}
-            className="btn-bouncy py-3 rounded-2xl bg-white border border-slate-200 text-slate-800 text-xs font-extrabold flex items-center justify-center gap-1.5"
+            disabled={isExportingPdf}
+            onClick={handleSavePdf}
+            className="btn-bouncy w-full py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-sky-500 text-white text-xs font-extrabold shadow-md flex items-center justify-center gap-1.5 disabled:opacity-60"
           >
-            <Share2 className="w-4 h-4 text-sky-500" /> Share File
+            {isExportingPdf ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" /> Generating PDF...
+              </>
+            ) : (
+              <>
+                <Download className="w-4 h-4" />
+                Save {tab === 'notes' ? 'Study Notes' : 'Marking Scheme'} PDF (
+                {colorMode === 'monochrome' ? 'B&W' : 'Color'})
+              </>
+            )}
           </button>
-          <button
-            type="button"
-            onClick={handlePrint}
-            className="btn-bouncy py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-sky-500 text-white text-xs font-extrabold shadow-md flex items-center justify-center gap-1.5"
-          >
-            <Printer className="w-4 h-4" />
-            {tab === 'notes' ? 'Print / PDF Notes' : 'Print Rubric'}
-          </button>
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={handlePrint}
+              className="btn-bouncy py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-extrabold flex items-center justify-center gap-1.5"
+            >
+              <Printer className="w-3.5 h-3.5" /> Print
+            </button>
+            <button
+              type="button"
+              onClick={handleShare}
+              className="btn-bouncy py-2.5 rounded-2xl bg-white border border-slate-200 text-slate-800 text-xs font-extrabold flex items-center justify-center gap-1.5"
+            >
+              <Share2 className="w-3.5 h-3.5 text-sky-500" /> Share File
+            </button>
+          </div>
         </div>
       </div>
     </div>

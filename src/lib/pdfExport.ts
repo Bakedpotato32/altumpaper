@@ -102,3 +102,92 @@ export async function exportSheetToPDF(
 ): Promise<{ savedPath: string }> {
   return exportPagesToPDF([sheetElement], rawName);
 }
+
+/**
+ * Renders any standalone HTML document (Study Notes, Marking Scheme, etc.)
+ * into a crisp, paginated A4 PDF and saves it directly to Downloads (Android)
+ * or triggers a browser download (Web).
+ */
+export async function exportHtmlToPDF(
+  htmlDoc: string,
+  rawName: string
+): Promise<{ savedPath: string }> {
+  if (document.fonts && document.fonts.ready) {
+    await document.fonts.ready;
+  }
+
+  const styleMatches = Array.from(htmlDoc.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi))
+    .map((m) => m[1])
+    .join('\n');
+  const bodyMatch = htmlDoc.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+  const bodyHtml = bodyMatch ? bodyMatch[1] : htmlDoc;
+
+  const scopeId = 'altum-html-pdf-stage';
+  const scopedCss = styleMatches
+    .replace(/@page\s*\{[^}]*\}/gi, '')
+    .replace(/\bbody\b/g, `#${scopeId}`)
+    .replace(/\bhtml\b/g, `#${scopeId}`);
+
+  const styleEl = document.createElement('style');
+  styleEl.textContent = `#${scopeId} { box-sizing: border-box; width: ${A4_WIDTH_PX}px; min-height: ${A4_HEIGHT_PX}px; }\n${scopedCss}`;
+  document.head.appendChild(styleEl);
+
+  const stage = document.createElement('div');
+  stage.id = scopeId;
+  stage.style.position = 'fixed';
+  stage.style.left = '-10000px';
+  stage.style.top = '0';
+  stage.style.width = `${A4_WIDTH_PX}px`;
+  stage.style.background = '#ffffff';
+  stage.style.zIndex = '-1';
+  stage.innerHTML = bodyHtml;
+  document.body.appendChild(stage);
+
+  try {
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const totalH = Math.max(A4_HEIGHT_PX, stage.scrollHeight);
+    const pixelRatio = totalH > A4_HEIGHT_PX * 4 ? 1.7 : 2.0;
+
+    const fullCanvas = await toCanvas(stage, {
+      width: A4_WIDTH_PX,
+      height: totalH,
+      pixelRatio,
+      backgroundColor: '#ffffff',
+      skipAutoScale: true,
+    });
+
+    const pdf = new jsPDF({
+      orientation: 'portrait',
+      unit: 'mm',
+      format: 'a4',
+      compress: true,
+    });
+
+    const pageSlicePx = Math.round(A4_HEIGHT_PX * pixelRatio);
+    const totalPages = Math.max(1, Math.ceil(fullCanvas.height / pageSlicePx));
+
+    for (let p = 0; p < totalPages; p++) {
+      const sy = p * pageSlicePx;
+      const sh = Math.min(pageSlicePx, fullCanvas.height - sy);
+
+      const pageCanvas = document.createElement('canvas');
+      pageCanvas.width = fullCanvas.width;
+      pageCanvas.height = pageSlicePx;
+      const ctx = pageCanvas.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
+        ctx.drawImage(fullCanvas, 0, sy, fullCanvas.width, sh, 0, 0, fullCanvas.width, sh);
+      }
+
+      const imgData = pageCanvas.toDataURL('image/png');
+      if (p > 0) pdf.addPage('a4', 'portrait');
+      pdf.addImage(imgData, 'PNG', 0, 0, 210, 297, undefined, 'FAST');
+    }
+
+    return await finalizePdf(pdf, rawName);
+  } finally {
+    stage.remove();
+    styleEl.remove();
+  }
+}
