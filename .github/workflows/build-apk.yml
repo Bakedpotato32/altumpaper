@@ -82,10 +82,10 @@ jobs:
           tag_name: v${{ steps.pkg.outputs.version }}
           name: AltumPaper v${{ steps.pkg.outputs.version }}
           body: |
-            - Complete Human-First UI Overhaul (v7.2): Refined liquid-glass surfaces, crisp hairline borders & unified calm frosted modals app-wide
-            - Dedicated Export & Share Hub: 1-tap A4 PDF Export with 2-Up Paper-Saver toggle, WhatsApp/Print Shop Share, Sets A/B/C/D, Study Notes & Marking Scheme
-            - Clean 5-Action Floating A4 Studio Dock (+ Add, Style, Tools, Export, Find) with zero clutter over the A4 canvas
-            - Focused Classroom & School Tools Hub (Projector Quiz, OMR Sheet, Attendance Register, Date Sheet, Marks Check & School Admin)
-            - Plain-English labels & smoother touch navigation across Home, Books, Saved Papers & A4 Studio
+            - Smart Auto-Balancer (v7.3): Automatically calculates & live-adjusts MCQ, Fill-ups, T/F, Short & Long question counts to stay locked on your exact Target Marks (plus Lock/Unlock per section & 1-tap Auto-Fill)
+            - Fixed Target Marks Input (no more stuck 0100 bug) + added 100m quick chip
+            - Sticky Live Marks Progress Pill in both Auto Builder & Manual Question Picker (shows Selected / Target, remaining marks & live progress bar)
+            - Per-Section "Attempt Any K of N" (e.g. pick 12 Short Qs, attempt any 8 with automatic marks & bilingual instruction)
+            - Per-Section "+ OR Choice" toggle for Short, Very Short, Long, and all other question sections
           files: AltumPaper-v${{ steps.pkg.outputs.version }}.apk
           make_latest: true

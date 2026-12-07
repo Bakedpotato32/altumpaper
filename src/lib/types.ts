@@ -24,6 +24,9 @@ export interface SchoolPreset {
 }
 
 export interface BlueprintRow {
+  attemptCount?: number;
+  addOrChoices?: boolean;
+  locked?: boolean;
   id: string;
   type: QuestionType;
   label: string;
@@ -223,6 +226,7 @@ export interface BankQuestion {
 }
 
 export interface QuestionSection {
+  attemptCount?: number;
   id: string;
   title: string;
   instruction?: string;

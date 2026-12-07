@@ -334,7 +334,27 @@ export function calculateSectionMarks(sec: QuestionSection): number {
 }
 
 export function calculatePaperMarks(paper: ExamPaper): number {
-  return paper.sections.reduce((sum, sec) => sum + calculateSectionMarks(sec), 0);
+  let total = 0;
+  for (const sec of paper.sections) {
+    if (
+      sec.attemptCount &&
+      sec.attemptCount > 0 &&
+      sec.attemptCount < sec.questions.length &&
+      sec.questions.length > 0
+    ) {
+      const sortedMarks = sec.questions
+        .map((q) => Number(q.marks) || 0)
+        .sort((a, b) => b - a);
+      for (let i = 0; i < sec.attemptCount; i++) {
+        total += sortedMarks[i] || 0;
+      }
+    } else {
+      for (const q of sec.questions) {
+        total += Number(q.marks) || 0;
+      }
+    }
+  }
+  return Math.round(total * 100) / 100;
 }
 
 export function saveQuestionBankAll(items: BankQuestion[]): BankQuestion[] {

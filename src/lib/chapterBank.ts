@@ -624,6 +624,7 @@ export function generateAutoPaperFromBank(
   const autoOrForLong = Boolean(overrides?.autoOrForLong);
   const pickedIds = new Set<string>();
   const pickedItems: { q: QuestionItem; marksOverride?: number }[] = [];
+  const attemptByType = new Map<string, number>();
   const shortfallNotes: string[] = [];
 
   const prioritizeStarred = Boolean(overrides?.prioritizeStarred);
@@ -693,18 +694,22 @@ export function generateAutoPaperFromBank(
       });
     }
 
-    const longAlternates =
-      autoOrForLong && row.type === 'long'
-        ? rankItems(pool.filter((e) => e.question.type === 'long' && !pickedIds.has(e.id)))
-        : [];
+    if (row.attemptCount && row.attemptCount > 0) {
+      attemptByType.set(row.type, row.attemptCount);
+    }
+
+    const wantOr = Boolean(row.addOrChoices || (autoOrForLong && row.type === 'long'));
+    const sectionAlternates = wantOr
+      ? rankItems(pool.filter((e) => e.question.type === row.type && !pickedIds.has(e.id)))
+      : [];
 
     chosen.forEach((entry) => {
       const qCopy: QuestionItem = JSON.parse(JSON.stringify(entry.question));
       qCopy.bankId = entry.id;
 
-      if (autoOrForLong && row.type === 'long' && !qCopy.orText && longAlternates.length > 0) {
-        const diffIdx = longAlternates.findIndex((alt) => alt.chapter !== entry.chapter);
-        const alt = longAlternates.splice(diffIdx >= 0 ? diffIdx : 0, 1)[0];
+      if (wantOr && !qCopy.orText && sectionAlternates.length > 0) {
+        const diffIdx = sectionAlternates.findIndex((alt) => alt.chapter !== entry.chapter);
+        const alt = sectionAlternates.splice(diffIdx >= 0 ? diffIdx : 0, 1)[0];
         if (alt) {
           pickedIds.add(alt.id);
           qCopy.orText = alt.question.text;
@@ -736,15 +741,39 @@ export function generateAutoPaperFromBank(
   const primary = selectedChapters[0];
   const lang = overrides?.metaPatch?.language || primary.items[0]?.language || baseMeta.language || 'en';
   const rawSections = groupQuestionsIntoSections(pickedItems, lang);
-  const sections = applySectionPolish(rawSections, {
+  const polishedSections = applySectionPolish(rawSections, {
     autoHelpBox: overrides?.autoHelpBox,
     autoShuffleMatch: overrides?.autoShuffleMatch,
   });
 
-  const computedMarks = sections.reduce(
-    (sum, s) => sum + s.questions.reduce((qs, q) => qs + (Number(q.marks) || 0), 0),
-    0
-  );
+  const sections = polishedSections.map((sec) => {
+    const qType = sec.questions[0]?.type;
+    const reqAttempt = qType ? attemptByType.get(qType) : undefined;
+    if (reqAttempt && reqAttempt > 0 && reqAttempt < sec.questions.length) {
+      const suffix =
+        lang === 'hi'
+          ? ` (किन्हीं ${reqAttempt} प्रश्नों के उत्तर दीजिए)`
+          : ` (Attempt any ${reqAttempt} out of ${sec.questions.length} questions)`;
+      return {
+        ...sec,
+        attemptCount: reqAttempt,
+        instruction: `${sec.instruction || ''}${suffix}`.trim(),
+      };
+    }
+    return sec;
+  });
+
+  const computedMarks = sections.reduce((sum, s) => {
+    if (s.attemptCount && s.attemptCount > 0 && s.attemptCount < s.questions.length) {
+      const topMarks = s.questions
+        .map((q) => Number(q.marks) || 0)
+        .sort((a, b) => b - a)
+        .slice(0, s.attemptCount)
+        .reduce((a, b) => a + b, 0);
+      return sum + topMarks;
+    }
+    return sum + s.questions.reduce((qs, q) => qs + (Number(q.marks) || 0), 0);
+  }, 0);
 
   const paper: ExamPaper = {
     id: `paper-bank-${Date.now()}`,
