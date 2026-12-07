@@ -62,7 +62,7 @@ import {
   SetCode,
   WorksheetLineStyle,
 } from '../lib/types';
-import { FigureDock } from './FigureDock';
+import { FigureDock, FigureStripDock } from './FigureDock';
 import type { FigureKind } from './FigureDock';
 import { InteractiveFigure } from './InteractiveFigure';
 import { HelpBoxModal } from './HelpBoxModal';
@@ -84,6 +84,8 @@ import { MultiSetModal } from './MultiSetModal';
 import { buildPaperShareText, shareViaNativeSheet } from '../lib/printablesEngine';
 import { PrintPolishSheet } from './PrintPolishSheet';
 import { QuickHeaderSheet } from './QuickHeaderSheet';
+import { FigureStudioSheet } from './FigureStudioSheet';
+import { DEFAULT_FIGURE_LAYOUT } from '../lib/figureHelpers';
 import {
   buildFillWordBankFromSection,
   formatMarksValue,
@@ -219,6 +221,8 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   const [compactToolbar, setCompactToolbar] = useState(false);
   const [showPolishSheet, setShowPolishSheet] = useState(false);
   const [showHeaderSheet, setShowHeaderSheet] = useState(false);
+  const [figureStudioTarget, setFigureStudioTarget] = useState<{ secId: string; qId: string } | null>(null);
+  const [selectedStripQ, setSelectedStripQ] = useState<{ secId: string; qId: string } | null>(null);
   const [showMultiSetModal, setShowMultiSetModal] = useState(false);
   const [showPrintablesModal, setShowPrintablesModal] = useState(false);
   const [showProjectorModal, setShowProjectorModal] = useState(false);
@@ -584,6 +588,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
     onSheetToggle?.(
       showLayoutSheet ||
         showHeaderSheet ||
+        Boolean(figureStudioTarget) ||
         Boolean(wordBankEditor) ||
         showPreflight ||
         showReorder ||
@@ -1121,6 +1126,25 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
     setSelectedFigure(null);
     onToast('Figure removed (tap Undo to restore)');
   };
+
+  const activeStrip = selectedStripQ
+    ? (() => {
+        const sec = paper.sections.find((s) => s.id === selectedStripQ.secId);
+        const q = sec?.questions.find((item) => item.id === selectedStripQ.qId);
+        if (!sec || !q || !q.figures || q.figures.length === 0) return null;
+        return {
+          sec,
+          q,
+          layout: { ...DEFAULT_FIGURE_LAYOUT, ...(q.figureLayout || {}) },
+        };
+      })()
+    : null;
+
+  const studioQuestion = figureStudioTarget
+    ? paper.sections
+        .find((s) => s.id === figureStudioTarget.secId)
+        ?.questions.find((item) => item.id === figureStudioTarget.qId) || null
+    : null;
 
   const activeFigure = selectedFigure
     ? (() => {
@@ -1799,6 +1823,112 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
     const hasSubParts = Boolean(q.subParts && q.subParts.length > 0);
     const needsWorksheetLines =
       isWorksheet && (q.type === 'short' || q.type === 'long' || q.type === 'passage');
+    const stripFigs = q.figures && q.figures.length > 0 ? q.figures : null;
+    const hasUnifiedFigures = Boolean(stripFigs && stripFigs.length > 0);
+    const figCfg = { ...DEFAULT_FIGURE_LAYOUT, ...(q.figureLayout || {}) };
+    const isSplitLayout =
+      hasUnifiedFigures &&
+      (figCfg.placement === 'right-split' || figCfg.placement === 'left-split');
+    const splitPct = Math.max(22, Math.min(55, figCfg.splitPct || 36));
+
+    const renderFigureStrip = () => {
+      if (!stripFigs || stripFigs.length === 0) return null;
+      const maxH = figCfg.maxHeightPx || 140;
+      const eqH = figCfg.equalHeight !== false;
+      const isStripSelected =
+        !isStatic &&
+        selectedStripQ?.secId === sec.id &&
+        selectedStripQ?.qId === q.id;
+      const colCount = isSplitLayout
+        ? 1
+        : Math.min(stripFigs.length, figCfg.columns || Math.min(4, stripFigs.length));
+      const gridCls =
+        colCount === 4
+          ? 'grid grid-cols-4 gap-2 items-end'
+          : colCount === 3
+          ? 'grid grid-cols-3 gap-2 items-end'
+          : colCount === 2
+          ? 'grid grid-cols-2 gap-2.5 items-end'
+          : isSplitLayout
+          ? 'flex flex-col gap-1.5 items-center'
+          : 'flex justify-center';
+
+      return (
+        <div
+          onClick={(e) => {
+            if (isStatic) return;
+            e.stopPropagation();
+            hapticTap();
+            setSelectedQ(null);
+            setSelectedSecId(null);
+            setSelectedFigure(null);
+            setInlineEditQId(null);
+            setSelectedStripQ({ secId: sec.id, qId: q.id });
+          }}
+          className={`relative transition-all ${!isStatic ? 'cursor-pointer' : ''} ${
+            isStripSelected ? 'ring-2 ring-sky-400 rounded-md bg-sky-50/20 p-1' : ''
+          } ${gridCls}`}
+        >
+          {stripFigs.map((fig) => {
+            const singleBelowW =
+              !isSplitLayout && stripFigs.length === 1 ? `${fig.widthPct || 48}%` : '100%';
+            return (
+              <div
+                key={fig.id}
+                style={{ width: singleBelowW }}
+                className={`min-w-0 flex flex-col items-center ${
+                  fig.border ? 'border border-black p-1 bg-white' : ''
+                }`}
+              >
+                <div
+                  className="w-full flex items-center justify-center overflow-hidden"
+                  style={{
+                    maxHeight: `${maxH}px`,
+                    height: eqH && stripFigs.length > 1 ? `${maxH}px` : 'auto',
+                  }}
+                >
+                  {fig.kind === 'image' && fig.dataUrl && (
+                    <img
+                      src={fig.dataUrl}
+                      alt={fig.caption || 'Figure'}
+                      onLoad={() => recomputePages()}
+                      style={{ maxHeight: `${maxH}px` }}
+                      className="max-w-full max-h-full w-auto h-auto object-contain block"
+                    />
+                  )}
+                  {fig.kind === 'svg' && fig.svgCode && (
+                    <div
+                      className="w-full h-full flex items-center justify-center [&>svg]:max-h-full [&>svg]:max-w-full [&>svg]:w-auto"
+                      style={{ maxHeight: `${maxH}px` }}
+                      dangerouslySetInnerHTML={{ __html: sanitizeMathSvg(fig.svgCode) }}
+                    />
+                  )}
+                  {fig.kind === 'mathVisual' && fig.mathVisual && (
+                    <div
+                      className="w-full flex items-center justify-center [&>div]:w-full [&_svg]:max-h-full [&_svg]:w-auto"
+                      style={{ maxHeight: `${maxH}px` }}
+                    >
+                      <MathVisualSvg visual={fig.mathVisual} fillContainer />
+                    </div>
+                  )}
+                  {fig.kind === 'blankBox' && fig.figureBox && (
+                    <div className="w-full">
+                      <FigureBoxView box={fig.figureBox} fillContainer />
+                    </div>
+                  )}
+                </div>
+                {fig.caption && fig.kind !== 'blankBox' && (
+                  <div className="text-[8pt] font-bold text-center mt-0.5 leading-tight">
+                    <MathText text={fig.caption} />
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      );
+    };
+
     const arOptions =
       q.options && q.options.length > 0
         ? q.options
@@ -1925,7 +2055,17 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                 )}
               </div>
             ) : (
-              <div className="flow-root">
+              <div
+                className={
+                  isSplitLayout
+                    ? `flex items-start gap-2.5 ${figCfg.placement === 'left-split' ? 'flex-row-reverse' : 'flex-row'}`
+                    : ''
+                }
+              >
+                {hasUnifiedFigures && figCfg.placement === 'above' && (
+                  <div className="w-full mb-1.5">{renderFigureStrip()}</div>
+                )}
+                <div className={isSplitLayout ? 'flex-1 min-w-0 flow-root' : 'flow-root'}>
                 {renderInteractiveFig('diagram', true)}
                 {renderInteractiveFig('mathVisual', true)}
                 {renderInteractiveFig('figureBox', true)}
@@ -2236,6 +2376,15 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                   !hasSubParts &&
                   q.type !== 'passage' &&
                   renderWritingLines(q.type === 'long' ? longLines : shortLines)}
+                </div>
+                {hasUnifiedFigures && (isSplitLayout || figCfg.placement === 'below') && (
+                  <div
+                    className={isSplitLayout ? 'shrink-0' : 'w-full mt-1.5'}
+                    style={isSplitLayout ? { width: `${splitPct}%` } : undefined}
+                  >
+                    {renderFigureStrip()}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -3167,7 +3316,30 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               </button>
             )}
 
-                        {/* v7.0 Pro Editor Row: Formula Bar, Blank-Maker & 4:3 Diagram */}
+                        {/* v7.8.0 1-Tap Figure & Placement Studio Button */}
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap();
+                const sId = activeSelection.sec.id;
+                const qId = activeSelection.q.id;
+                clearSelection();
+                setSelectedStripQ(null);
+                setFigureStudioTarget({ secId: sId, qId });
+              }}
+              className="btn-bouncy w-full py-2.5 rounded-2xl bg-gradient-to-r from-sky-500 via-indigo-500 to-pink-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm"
+            >
+              <Columns2 className="w-4 h-4 shrink-0" />
+              {(activeSelection.q.figures?.length || 0) > 0 ||
+              activeSelection.q.diagram ||
+              activeSelection.q.svgCode ||
+              activeSelection.q.mathVisual ||
+              activeSelection.q.figureBox
+                ? `Figure Studio (${activeSelection.q.figures?.length || 1} Fig • Split / Side-by-Side)`
+                : '+ Figure Studio (Shapes • Photo Ink • SVG • Split)'}
+            </button>
+
+            {/* v7.0 Pro Editor Row: Formula Bar, Blank-Maker & 4:3 Diagram */}
             <div className="grid grid-cols-3 gap-1.5">
               <button
                 type="button"
@@ -3970,8 +4142,43 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               onEditQuestion(sId, qObj);
             }
           }}
+          onOpenStudio={() => {
+            const sId = activeFigure.sec.id;
+            const qId = activeFigure.q.id;
+            setSelectedFigure(null);
+            setSelectedStripQ(null);
+            setFigureStudioTarget({ secId: sId, qId });
+          }}
           onRemove={() => removeFigure(activeFigure.sec.id, activeFigure.q.id, activeFigure.kind)}
           onClose={() => setSelectedFigure(null)}
+        />
+      )}
+
+      {activeStrip && !activeSelection && !activeFigure && (
+        <FigureStripDock
+          figureCount={activeStrip.q.figures?.length || 0}
+          layout={activeStrip.layout}
+          onChangeLayout={(patch) =>
+            updateQuestionInline(activeStrip.sec.id, activeStrip.q.id, {
+              figureLayout: { ...activeStrip.layout, ...patch },
+            })
+          }
+          onOpenStudio={() => {
+            const sId = activeStrip.sec.id;
+            const qId = activeStrip.q.id;
+            setSelectedStripQ(null);
+            setFigureStudioTarget({ secId: sId, qId });
+          }}
+          onRemoveAll={() => {
+            hapticWarn();
+            updateQuestionInline(activeStrip.sec.id, activeStrip.q.id, {
+              figures: undefined,
+              figureLayout: undefined,
+            });
+            setSelectedStripQ(null);
+            onToast('Figures cleared (tap Undo to restore)');
+          }}
+          onClose={() => setSelectedStripQ(null)}
         />
       )}
 
@@ -4446,6 +4653,17 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
             text,
           });
           if (res.shared) onToast('Shared paper (' + res.method + ')!');
+        }}
+      />
+
+      <FigureStudioSheet
+        isOpen={Boolean(figureStudioTarget && studioQuestion)}
+        question={studioQuestion}
+        onClose={() => setFigureStudioTarget(null)}
+        onApply={(patch) => {
+          if (!figureStudioTarget) return;
+          updateQuestionInline(figureStudioTarget.secId, figureStudioTarget.qId, patch);
+          onToast('Figures & placement updated!');
         }}
       />
 

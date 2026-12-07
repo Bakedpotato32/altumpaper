@@ -3,15 +3,17 @@ import {
   AlignCenter,
   AlignLeft,
   AlignRight,
+  Columns2,
   Edit3,
   MoveHorizontal,
+  Plus,
   RotateCcw,
   Trash2,
   WrapText,
   X,
 } from 'lucide-react';
 import { hapticTap } from '../lib/haptics';
-import type { FigureAlign } from '../lib/types';
+import type { FigureAlign, FigureLayoutConfig, FigurePlacement } from '../lib/types';
 
 export type FigureKind = 'diagram' | 'mathVisual' | 'figureBox' | 'graphGrid' | 'svgCode';
 
@@ -24,6 +26,7 @@ interface FigureDockProps {
   onChangeAlign: (a: FigureAlign) => void;
   onChangeOffsetX: (x: number) => void;
   onEdit: () => void;
+  onOpenStudio?: () => void;
   onRemove: () => void;
   onClose: () => void;
 }
@@ -53,6 +56,7 @@ export const FigureDock: React.FC<FigureDockProps> = ({
   onChangeAlign,
   onChangeOffsetX,
   onEdit,
+  onOpenStudio,
   onRemove,
   onClose,
 }) => {
@@ -85,7 +89,7 @@ export const FigureDock: React.FC<FigureDockProps> = ({
           </button>
         </div>
 
-        {/* 5 Placement Modes (Left / Center / Right / Wrap L / Wrap R) */}
+        {/* 5 Placement Modes */}
         <div className="grid grid-cols-5 gap-1.5">
           {PLACEMENTS.map((p) => {
             const Icon = p.icon;
@@ -156,21 +160,188 @@ export const FigureDock: React.FC<FigureDockProps> = ({
           </div>
         </div>
 
-        {/* Edit & Remove */}
-        <div className="grid grid-cols-2 gap-2">
+        {/* Edit, Split/+Multi & Remove */}
+        <div className={`grid gap-2 ${onOpenStudio ? 'grid-cols-3' : 'grid-cols-2'}`}>
           <button
             type="button"
             onClick={onEdit}
-            className="btn-bouncy py-2.5 rounded-2xl bg-sky-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm"
+            className="btn-bouncy py-2.5 rounded-2xl bg-sky-500 text-white text-xs font-extrabold flex items-center justify-center gap-1 shadow-sm"
           >
-            <Edit3 className="w-4 h-4" /> Edit {LABELS[kind]}
+            <Edit3 className="w-3.5 h-3.5" /> Edit
           </button>
+          {onOpenStudio && (
+            <button
+              type="button"
+              onClick={onOpenStudio}
+              className="btn-bouncy py-2.5 rounded-2xl bg-gradient-to-r from-indigo-500 to-pink-500 text-white text-xs font-extrabold flex items-center justify-center gap-1 shadow-sm"
+            >
+              <Columns2 className="w-3.5 h-3.5" /> Split / +
+            </button>
+          )}
           <button
             type="button"
             onClick={onRemove}
-            className="btn-bouncy py-2.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 text-xs font-extrabold flex items-center justify-center gap-1.5"
+            className="btn-bouncy py-2.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 text-xs font-extrabold flex items-center justify-center gap-1"
           >
-            <Trash2 className="w-4 h-4" /> Remove
+            <Trash2 className="w-3.5 h-3.5" /> Remove
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* =====================================================================
+ * Live On-Canvas Multi-Figure & Split-Placement Dock (v7.8.0)
+ * ===================================================================== */
+const STRIP_PLACEMENTS: { id: FigurePlacement; label: string }[] = [
+  { id: 'right-split', label: 'Q L | Fig R' },
+  { id: 'left-split', label: 'Fig L | Q R' },
+  { id: 'below', label: 'Below Row' },
+  { id: 'above', label: 'Above Row' },
+];
+
+interface FigureStripDockProps {
+  figureCount: number;
+  layout: FigureLayoutConfig;
+  onChangeLayout: (patch: Partial<FigureLayoutConfig>) => void;
+  onOpenStudio: () => void;
+  onRemoveAll: () => void;
+  onClose: () => void;
+}
+
+export const FigureStripDock: React.FC<FigureStripDockProps> = ({
+  figureCount,
+  layout,
+  onChangeLayout,
+  onOpenStudio,
+  onRemoveAll,
+  onClose,
+}) => {
+  const isSplit = layout.placement === 'right-split' || layout.placement === 'left-split';
+
+  return (
+    <div
+      onClick={(e) => e.stopPropagation()}
+      className="no-print fixed bottom-3 inset-x-3 z-50 flex justify-center pointer-events-none"
+    >
+      <div className="w-full max-w-lg glass-sheet rounded-[28px] p-3.5 space-y-2.5 shadow-2xl pointer-events-auto animate-sheet-up">
+        <div className="flex items-center justify-between gap-2 px-0.5">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-sky-500 to-pink-500 text-white text-xs font-extrabold shrink-0">
+              {figureCount} Figure{figureCount > 1 ? 's' : ''}
+            </span>
+            <span className="text-[11px] font-bold text-slate-500 truncate">
+              Live Split &amp; Side-by-Side Controls
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="btn-bouncy p-1.5 rounded-xl bg-slate-100 text-slate-600"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* 4 Placement Pills */}
+        <div className="grid grid-cols-4 gap-1.5">
+          {STRIP_PLACEMENTS.map((p) => {
+            const active = layout.placement === p.id;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => {
+                  hapticTap();
+                  onChangeLayout({ placement: p.id });
+                }}
+                className={`btn-bouncy py-2 rounded-2xl text-[10.5px] font-extrabold border ${
+                  active
+                    ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                    : 'bg-white text-slate-700 border-slate-200'
+                }`}
+              >
+                {p.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Split Width OR Columns + Max Height */}
+        <div className="grid grid-cols-2 gap-2.5 p-2.5 rounded-2xl bg-white/85 border border-slate-200/70">
+          {isSplit ? (
+            <div>
+              <div className="flex justify-between text-[11px] font-bold text-slate-700">
+                <span>Figure Width</span>
+                <span className="text-sky-600">{layout.splitPct || 36}%</span>
+              </div>
+              <input
+                type="range"
+                min={22}
+                max={55}
+                value={layout.splitPct || 36}
+                onChange={(e) => onChangeLayout({ splitPct: Number(e.target.value) })}
+                className="w-full accent-sky-500"
+              />
+            </div>
+          ) : (
+            <div>
+              <div className="text-[11px] font-bold text-slate-700 mb-1">Side-by-Side Cols</div>
+              <div className="grid grid-cols-4 gap-1">
+                {([1, 2, 3, 4] as const).map((col) => (
+                  <button
+                    key={col}
+                    type="button"
+                    onClick={() => {
+                      hapticTap();
+                      onChangeLayout({ columns: col });
+                    }}
+                    className={`py-1 rounded-lg text-[11px] font-extrabold border ${
+                      (layout.columns || 2) === col
+                        ? 'bg-sky-500 text-white border-sky-500'
+                        : 'bg-white text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {col}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div>
+            <div className="flex justify-between text-[11px] font-bold text-slate-700">
+              <span>Max Height</span>
+              <span className="text-emerald-600">{layout.maxHeightPx || 140}px</span>
+            </div>
+            <input
+              type="range"
+              min={70}
+              max={220}
+              step={5}
+              value={layout.maxHeightPx || 140}
+              onChange={(e) => onChangeLayout({ maxHeightPx: Number(e.target.value) })}
+              className="w-full accent-emerald-500"
+            />
+          </div>
+        </div>
+
+        {/* Actions */}
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={onOpenStudio}
+            className="col-span-2 btn-bouncy py-2.5 rounded-2xl bg-gradient-to-r from-sky-500 to-emerald-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm"
+          >
+            <Plus className="w-4 h-4" /> Add / Edit Figures
+          </button>
+          <button
+            type="button"
+            onClick={onRemoveAll}
+            className="btn-bouncy py-2.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 text-xs font-extrabold flex items-center justify-center gap-1"
+          >
+            <Trash2 className="w-3.5 h-3.5" /> Clear
           </button>
         </div>
       </div>

@@ -57,7 +57,8 @@ const MATH_PROMPT_RULES = [
   '- For multi-part drills like "Find the value of: (i)... (ii)... (iii)...", put the prompt in "text", put each part in "subParts": ["..."], and set "subPartColumns": 2 or 3 for short expressions so they pack cleanly on A4.',
   '- For geometry proofs, include "proofGiven" and "proofToProve" when explicitly stated.',
   '- Include step-wise marking in "solutionSteps": [{"step": "Formula: $A = \\pi r^2$", "marks": "0.5"}, {"step": "Substitution & calculation", "marks": "1"}, {"step": "Final answer with unit", "marks": "0.5"}].',
-  '- If a question needs a textbook figure (triangle, circle, parallel lines, bar graph, coordinate plane, 3D solid), include a clean monochrome black-and-white vector SVG in "svgCode" using viewBox="0 0 240 180", stroke="#000", fill="none", crisp labels, and NO scripts/styles.',
+  '- If a question needs a single textbook figure, include clean monochrome vector SVG in "svgCode" (viewBox="0 0 240 180", stroke="#000", fill="none", crisp labels, NO scripts/styles) and optionally set "figureLayout": {"placement": "right-split", "splitPct": 34} to pin the figure beside the question.',
+  '- For multi-figure questions (e.g. "Find x in each figure (i), (ii), (iii)"), output "figures": [{"kind": "svg", "caption": "(i)", "svgCode": "<svg ...>...</svg>"}, ...] and "figureLayout": {"placement": "below", "columns": 3, "equalHeight": true}.',
 ].join('\n');
 
 export function buildChapterDigitizePrompt(
@@ -199,6 +200,39 @@ function normalizeQuestion(raw: any, idx: number): QuestionItem {
   if (raw?.proofToProve) q.proofToProve = String(raw.proofToProve).trim();
   if (typeof raw?.svgCode === 'string' && raw.svgCode.includes('<svg')) {
     q.svgCode = raw.svgCode.trim();
+  }
+  if (Array.isArray(raw?.figures) && raw.figures.length > 0) {
+    const parsedFigs = raw.figures
+      .map((f: any, idx: number) => {
+        if (typeof f?.svgCode === 'string' && f.svgCode.includes('<svg')) {
+          return {
+            id: `fig_ai_${Date.now()}_${idx}`,
+            kind: 'svg' as const,
+            svgCode: f.svgCode.trim(),
+            caption: f.caption ? String(f.caption).trim() : '',
+            border: Boolean(f.border),
+          };
+        }
+        return null;
+      })
+      .filter(Boolean);
+    if (parsedFigs.length > 0) {
+      q.figures = parsedFigs as any;
+    }
+  }
+  if (raw?.figureLayout && typeof raw.figureLayout === 'object') {
+    const p = raw.figureLayout.placement;
+    if (p === 'below' || p === 'above' || p === 'right-split' || p === 'left-split') {
+      q.figureLayout = {
+        placement: p,
+        splitPct: Number(raw.figureLayout.splitPct) || 36,
+        columns: ([1, 2, 3, 4].includes(Number(raw.figureLayout.columns))
+          ? Number(raw.figureLayout.columns)
+          : 2) as 1 | 2 | 3 | 4,
+        equalHeight: raw.figureLayout.equalHeight !== false,
+        maxHeightPx: Number(raw.figureLayout.maxHeightPx) || 140,
+      };
+    }
   }
   if (Array.isArray(raw?.solutionSteps) && raw.solutionSteps.length > 0) {
     q.solutionSteps = raw.solutionSteps

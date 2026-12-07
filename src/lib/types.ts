@@ -176,6 +176,28 @@ export interface MathVisual {
   offsetX?: number;
 }
 
+export type FigurePlacement = 'below' | 'above' | 'right-split' | 'left-split';
+
+export interface FigureLayoutConfig {
+  placement: FigurePlacement;
+  splitPct?: number; // 22..55 width % of figure column in left/right split
+  columns?: 1 | 2 | 3 | 4; // side-by-side grid columns
+  equalHeight?: boolean;
+  maxHeightPx?: number; // 75..220px
+}
+
+export interface QuestionFigure {
+  id: string;
+  kind: 'image' | 'svg' | 'mathVisual' | 'blankBox';
+  caption?: string;
+  border?: boolean;
+  widthPct?: number; // 20..100 when single figure above/below
+  dataUrl?: string;
+  svgCode?: string;
+  mathVisual?: MathVisual;
+  figureBox?: FigureBox;
+}
+
 export interface QuestionItem {
   annotatedDiagram?: { dataUrl: string; caption?: string };
   worksheetSvg?: string;
@@ -214,6 +236,8 @@ export interface QuestionItem {
   svgWidth?: number;
   svgAlign?: FigureAlign;
   svgOffsetX?: number;
+  figures?: QuestionFigure[];
+  figureLayout?: FigureLayoutConfig;
 }
 
 export type DifficultyLevel = 'easy' | 'medium' | 'hard';
