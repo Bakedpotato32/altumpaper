@@ -365,3 +365,72 @@ export function saveQuestionBankAll(items: BankQuestion[]): BankQuestion[] {
   }
   return items;
 }
+
+
+// --- Custom Subject Chips Persistence (v7.6) ---
+const CUSTOM_SUBJECTS_KEY = 'altumpaper_custom_subjects_v1';
+
+export const DEFAULT_SUBJECT_CHIPS = [
+  'Science',
+  'E.V.S',
+  'Maths',
+  'G.K.',
+  'Computer',
+  'IT 402',
+  'English',
+  'Hindi',
+  'SST',
+  'Sanskrit',
+  'Physics',
+  'Chemistry',
+  'Biology',
+];
+
+export function loadCustomSubjects(): string[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_SUBJECTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map((s) => String(s || '').trim())
+      .filter(Boolean)
+      .slice(0, 20);
+  } catch {
+    return [];
+  }
+}
+
+export function rememberCustomSubject(subject: string): string[] {
+  const cleaned = subject.trim();
+  if (!cleaned) return loadCustomSubjects();
+  const isDefault = DEFAULT_SUBJECT_CHIPS.some(
+    (d) => d.toLowerCase() === cleaned.toLowerCase()
+  );
+  const existing = loadCustomSubjects();
+  if (isDefault) return existing;
+  const next = [
+    cleaned,
+    ...existing.filter((s) => s.toLowerCase() !== cleaned.toLowerCase()),
+  ].slice(0, 20);
+  try {
+    localStorage.setItem(CUSTOM_SUBJECTS_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage quota errors
+  }
+  return next;
+}
+
+export function getAllSubjectChips(): string[] {
+  const custom = loadCustomSubjects();
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const s of [...custom, ...DEFAULT_SUBJECT_CHIPS]) {
+    const key = s.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(s);
+    }
+  }
+  return out;
+}

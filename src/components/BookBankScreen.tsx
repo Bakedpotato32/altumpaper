@@ -38,6 +38,7 @@ import type {
 } from '../lib/types';
 import { DuplicateCleanerModal } from './DuplicateCleanerModal';
 import { PaperBuilderWizard } from './PaperBuilderWizard';
+import { SubjectPicker } from './SubjectPicker';
 import type { WizardSchoolOption } from './PaperBuilderWizard';
 
 interface BookBankScreenProps {
@@ -51,6 +52,12 @@ interface BookBankScreenProps {
   onBuildPaperFromBank: (paper: ExamPaper, usedBankIds: string[], note?: string) => void;
   onDeleteChapter: (summary: ChapterSummary) => void;
   onRenameChapter: (summary: ChapterSummary, newName: string) => void;
+  onRenameBook?: (
+    oldClassName: string,
+    oldSubject: string,
+    newClassName: string,
+    newSubject: string
+  ) => void;
   onImportChapterPack: (rawJson: string) => void;
   onSheetToggle?: (open: boolean) => void;
   onUpdateBankMeta?: (
@@ -83,6 +90,7 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
   onBuildPaperFromBank,
   onDeleteChapter,
   onRenameChapter,
+  onRenameBook,
   onImportChapterPack,
   onSheetToggle,
   onUpdateBankMeta,
@@ -95,6 +103,12 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
 
   const [renamingChapter, setRenamingChapter] = useState<ChapterSummary | null>(null);
+  const [editingBook, setEditingBook] = useState<{
+    oldClassName: string;
+    oldSubject: string;
+    className: string;
+    subject: string;
+  } | null>(null);
   const [renameText, setRenameText] = useState('');
   const [wizardMode, setWizardMode] = useState<'auto' | 'manual' | null>(null);
   const [showDupCleaner, setShowDupCleaner] = useState(false);
@@ -408,18 +422,37 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
                 <ArrowLeft className="w-3.5 h-3.5" /> All Books
               </button>
 
-              <button
-                type="button"
-                onClick={() =>
-                  handleExportPack(
-                    activeBook.items,
-                    `${activeBook.className}_${activeBook.subject}_FullBook`
-                  )
-                }
-                className="btn-bouncy px-3 py-1.5 rounded-full bg-white border border-emerald-200 text-emerald-700 text-[11px] font-extrabold flex items-center gap-1 shadow-sm"
-              >
-                <FolderDown className="w-3.5 h-3.5" /> Share Full Book
-              </button>
+              <div className="flex items-center gap-1.5">
+                {onRenameBook && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      hapticTap();
+                      setEditingBook({
+                        oldClassName: activeBook.className,
+                        oldSubject: activeBook.subject,
+                        className: activeBook.className,
+                        subject: activeBook.subject,
+                      });
+                    }}
+                    className="btn-bouncy px-2.5 py-1.5 rounded-full bg-white border border-pink-200 text-pink-700 text-[11px] font-extrabold flex items-center gap-1 shadow-sm"
+                  >
+                    <PenLine className="w-3.5 h-3.5" /> Edit Book
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleExportPack(
+                      activeBook.items,
+                      `${activeBook.className}_${activeBook.subject}_FullBook`
+                    )
+                  }
+                  className="btn-bouncy px-3 py-1.5 rounded-full bg-white border border-emerald-200 text-emerald-700 text-[11px] font-extrabold flex items-center gap-1 shadow-sm"
+                >
+                  <FolderDown className="w-3.5 h-3.5" /> Share
+                </button>
+              </div>
             </div>
 
             <div className="flex items-end justify-between gap-2">
@@ -630,6 +663,77 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
                 <ListChecks className="w-4 h-4" /> Manual Pick
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {editingBook && onRenameBook && (
+        <div
+          onClick={() => setEditingBook(null)}
+          className="no-print fixed inset-0 z-[80] bg-slate-900/35 backdrop-blur-md flex items-end sm:items-center justify-center p-2 sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="glass-sheet w-full max-w-md rounded-[30px] p-4 space-y-3 animate-sheet-up"
+          >
+            <div className="w-10 h-1.5 rounded-full bg-slate-300/80 mx-auto" />
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">Edit Book Class / Subject</h3>
+                <p className="text-[11px] text-slate-500">
+                  Updates all chapters in this book (e.g. Science → E.V.S)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingBook(null)}
+                className="btn-bouncy w-8 h-8 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div>
+              <label className="text-[11px] font-extrabold text-slate-500 ml-1 block">Class</label>
+              <input
+                type="text"
+                value={editingBook.className}
+                onChange={(e) =>
+                  setEditingBook({ ...editingBook, className: e.target.value })
+                }
+                placeholder="e.g. Class 3"
+                className="glass-input w-full rounded-2xl px-3.5 py-2 text-xs font-extrabold mt-0.5"
+              />
+            </div>
+
+            <SubjectPicker
+              label="Book Subject"
+              value={editingBook.subject}
+              onChange={(sub) => setEditingBook({ ...editingBook, subject: sub })}
+              compact
+            />
+
+            <button
+              type="button"
+              disabled={!editingBook.className.trim() || !editingBook.subject.trim()}
+              onClick={() => {
+                const nextClass = editingBook.className.trim();
+                const nextSub = editingBook.subject.trim();
+                hapticSuccess();
+                onRenameBook(
+                  editingBook.oldClassName,
+                  editingBook.oldSubject,
+                  nextClass,
+                  nextSub
+                );
+                setActiveBookKey(`${nextClass}||${nextSub}`);
+                setSelectedKeys([]);
+                setEditingBook(null);
+              }}
+              className="btn-bouncy w-full py-3 rounded-2xl bg-slate-900 disabled:opacity-40 text-white text-xs font-extrabold flex items-center justify-center gap-1.5"
+            >
+              <Check className="w-4 h-4" /> Save Book Details
+            </button>
           </div>
         </div>
       )}

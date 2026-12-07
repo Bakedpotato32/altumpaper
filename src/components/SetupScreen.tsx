@@ -1,3 +1,4 @@
+import { SubjectPicker } from './SubjectPicker';
 import React, { useEffect, useState } from 'react';
 import {
   Award,
@@ -88,19 +89,6 @@ const CLASS_CHIPS = [
   'Class 12',
 ];
 
-const SUBJECT_CHIPS = [
-  'Science',
-  'Maths',
-  'IT 402',
-  'English',
-  'Hindi',
-  'SST',
-  'Biology',
-  'Physics',
-  'Chemistry',
-  'Computer',
-  'GK',
-];
 
 export const SetupScreen: React.FC<SetupScreenProps> = ({
   schools,
@@ -1342,32 +1330,11 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                 </div>
               </div>
 
-              {/* Subject with 1-Tap Chips */}
-              <div>
-                <label className="text-xs font-bold text-slate-500 ml-1">Subject</label>
-                <input
-                  type="text"
-                  value={meta.subject}
-                  onChange={(e) => onChangeMeta({ ...meta, subject: e.target.value })}
-                  className="glass-input w-full rounded-2xl px-3.5 py-2.5 text-xs font-bold mt-0.5"
-                />
-                <div className="flex gap-1.5 overflow-x-auto mt-1.5 pb-0.5">
-                  {SUBJECT_CHIPS.map((sub) => (
-                    <button
-                      key={sub}
-                      type="button"
-                      onClick={() => onChangeMeta({ ...meta, subject: sub })}
-                      className={`btn-bouncy shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold border ${
-                        meta.subject === sub
-                          ? 'bg-pink-500 text-white border-pink-500'
-                          : 'bg-white text-slate-600 border-slate-200'
-                      }`}
-                    >
-                      {sub}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              {/* Subject with Custom Memory & 1-Tap Chips */}
+              <SubjectPicker
+                value={meta.subject}
+                onChange={(nextSub) => onChangeMeta({ ...meta, subject: nextSub })}
+              />
 
               <div className="grid grid-cols-3 gap-2">
                 <div>

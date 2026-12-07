@@ -1,3 +1,4 @@
+import { SubjectPicker } from './SubjectPicker';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
@@ -54,19 +55,6 @@ const CLASS_CHIPS = [
   'Class 12',
 ];
 
-const SUBJECT_CHIPS = [
-  'Science',
-  'Maths',
-  'IT 402',
-  'English',
-  'Hindi',
-  'SST',
-  'Biology',
-  'Physics',
-  'Chemistry',
-  'Computer',
-  'GK',
-];
 
 const CHAPTER_QUICK = ['Ch 1', 'Ch 2', 'Ch 3', 'Ch 4', 'Ch 5', 'Ch 6', 'Ch 7', 'Ch 8', 'Ch 9', 'Ch 10'];
 
@@ -317,31 +305,7 @@ export const DigitizeChapterModal: React.FC<DigitizeChapterModalProps> = ({
               </div>
 
               {/* Subject */}
-              <div>
-                <label className="text-xs font-bold text-slate-500 ml-1">Subject</label>
-                <input
-                  type="text"
-                  value={subject}
-                  onChange={(e) => setSubject(e.target.value)}
-                  className="glass-input w-full rounded-2xl px-3.5 py-2 text-xs font-bold mt-0.5"
-                />
-                <div className="flex gap-1.5 overflow-x-auto mt-1.5 pb-0.5">
-                  {SUBJECT_CHIPS.map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => setSubject(s)}
-                      className={`btn-bouncy shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold border ${
-                        subject === s
-                          ? 'bg-pink-500 text-white border-pink-500'
-                          : 'bg-white text-slate-600 border-slate-200'
-                      }`}
-                    >
-                      {s}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              <SubjectPicker value={subject} onChange={setSubject} compact />
 
               {/* Chapter Input (Single vs Multi-Chapter Optional Hints) */}
               {digitizeMode === 'single' ? (

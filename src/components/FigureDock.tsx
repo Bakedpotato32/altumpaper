@@ -13,7 +13,7 @@ import {
 import { hapticTap } from '../lib/haptics';
 import type { FigureAlign } from '../lib/types';
 
-export type FigureKind = 'diagram' | 'mathVisual' | 'figureBox' | 'graphGrid';
+export type FigureKind = 'diagram' | 'mathVisual' | 'figureBox' | 'graphGrid' | 'svgCode';
 
 interface FigureDockProps {
   kind: FigureKind;
@@ -33,6 +33,7 @@ const LABELS: Record<FigureKind, string> = {
   mathVisual: 'SVG Visual',
   figureBox: '4:3 Figure Box',
   graphGrid: 'Maths Graph',
+  svgCode: 'Vector SVG',
 };
 
 const PLACEMENTS: { id: FigureAlign; label: string; icon: React.ComponentType<{ className?: string }> }[] = [

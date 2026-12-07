@@ -10,6 +10,7 @@ import {
   Lock,
   Unlock,
   Minus,
+  PenLine,
   Plus,
   Search,
   Shuffle,
@@ -25,6 +26,9 @@ import {
 } from '../lib/chapterBank';
 import type { ChapterSummary } from '../lib/chapterBank';
 import { hapticSuccess, hapticTap } from '../lib/haptics';
+import { rememberCustomSubject } from '../lib/storage';
+import { SubjectPicker } from './SubjectPicker';
+import { QuickHeaderSheet } from './QuickHeaderSheet';
 import { formatMarksValue } from '../lib/paperHelpers';
 import {
   autoBalanceBlueprint,
@@ -110,10 +114,31 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
 }) => {
   const [step, setStep] = useState<1 | 2>(1);
 
+  const resolveInitialSubject = () => {
+    const bookSub = selectedChapters[0]?.subject || defaultMeta.subject || 'Science';
+    const metaSub = (defaultMeta.subject || '').trim();
+    if (
+      metaSub &&
+      metaSub.toLowerCase() !== 'science' &&
+      metaSub.toLowerCase() !== bookSub.trim().toLowerCase()
+    ) {
+      return metaSub;
+    }
+    return bookSub;
+  };
+
   // Step 1: Paper Setup State
   const [schoolName, setSchoolName] = useState(defaultMeta.schoolName);
   const [schoolAddress, setSchoolAddress] = useState(defaultMeta.address || '');
+  const [paperClassName, setPaperClassName] = useState(
+    selectedChapters[0]?.className || defaultMeta.className || 'Class 7'
+  );
+  const [paperSubject, setPaperSubject] = useState(resolveInitialSubject);
   const [examName, setExamName] = useState(defaultMeta.examName || 'Unit Test - 1');
+  const [paperSession, setPaperSession] = useState(defaultMeta.session || '2026-27');
+  const [paperDate, setPaperDate] = useState(defaultMeta.date || '');
+  const [paperLanguage, setPaperLanguage] = useState(defaultMeta.language || 'en');
+  const [showQuickHeader, setShowQuickHeader] = useState(false);
   const [targetMarks, setTargetMarks] = useState<number>(defaultMeta.maxMarks || 20);
   const [targetMarksInput, setTargetMarksInput] = useState<string>(String(defaultMeta.maxMarks || 20));
   const [examTime, setExamTime] = useState(defaultMeta.time || '1 Hr');
@@ -341,7 +366,13 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
     setStep(1);
     setSchoolName(defaultMeta.schoolName);
     setSchoolAddress(defaultMeta.address || '');
+    setPaperClassName(selectedChapters[0]?.className || defaultMeta.className || 'Class 7');
+    setPaperSubject(resolveInitialSubject());
     setExamName(defaultMeta.examName || 'Unit Test - 1');
+    setPaperSession(defaultMeta.session || '2026-27');
+    setPaperDate(defaultMeta.date || '');
+    setPaperLanguage(defaultMeta.language || 'en');
+    setShowQuickHeader(false);
     setTargetMarks(defaultMeta.maxMarks || 20);
     setExamTime(defaultMeta.time || '1 Hr');
     setReadingTimeNote(Boolean(defaultMeta.readingTimeNote));
@@ -438,7 +469,7 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
 
   if (!mode || selectedChapters.length === 0) return null;
 
-  const primaryBookLabel = `${selectedChapters[0].className} • ${selectedChapters[0].subject}`;
+  const primaryBookLabel = `${paperClassName || selectedChapters[0].className} • ${paperSubject || selectedChapters[0].subject}`;
 
   const handleApplyPreset = (preset: BoardPreset) => {
     hapticTap();
@@ -488,13 +519,22 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
     setMarksByBankId((prev) => ({ ...prev, [entry.id]: next }));
   };
 
-  const buildMetaPatch = (): Partial<PaperMeta> => ({
-    schoolName: schoolName.trim() || defaultMeta.schoolName,
-    address: schoolAddress.trim(),
-    examName: examName.trim() || 'Unit Test - 1',
-    time: examTime.trim() || '1 Hr',
-    readingTimeNote,
-  });
+  const buildMetaPatch = (): Partial<PaperMeta> => {
+    const cleanSub = paperSubject.trim() || selectedChapters[0]?.subject || defaultMeta.subject;
+    if (cleanSub) rememberCustomSubject(cleanSub);
+    return {
+      schoolName: schoolName.trim() || defaultMeta.schoolName,
+      address: schoolAddress.trim(),
+      className: paperClassName.trim() || selectedChapters[0]?.className || defaultMeta.className,
+      subject: cleanSub,
+      examName: examName.trim() || 'Unit Test - 1',
+      session: paperSession.trim() || defaultMeta.session,
+      date: paperDate.trim(),
+      language: paperLanguage,
+      time: examTime.trim() || '1 Hr',
+      readingTimeNote,
+    };
+  };
 
   const buildLayoutPatch = (): Partial<LayoutSettings> => ({
     tfStyle,
@@ -599,9 +639,19 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                 <h3 className="text-base font-extrabold text-slate-900 truncate">
                   {mode === 'auto' ? 'Auto Paper Builder' : 'Custom Paper Builder'}
                 </h3>
-                <p className="text-[11px] font-bold text-slate-500 truncate">
-                  {primaryBookLabel} • {selectedChapters.length} Ch ({selectedPool.length} Qs)
-                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticTap();
+                    setShowQuickHeader(true);
+                  }}
+                  className="mt-0.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900 text-[10.5px] font-extrabold max-w-full"
+                >
+                  <PenLine className="w-2.5 h-2.5 text-sky-600 shrink-0" />
+                  <span className="truncate">
+                    {primaryBookLabel} • {examName} ({targetMarks}m)
+                  </span>
+                </button>
               </div>
             </div>
             <button
@@ -695,6 +745,41 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                   </button>
                 ))}
               </div>
+            </div>
+
+            {/* Class & Paper Subject (Preserves Custom Subject like E.V.S / G.K.) */}
+            <div className="space-y-2 p-3 rounded-2xl bg-white/70 border border-slate-200/80">
+              <div className="grid grid-cols-3 gap-2 items-end">
+                <div>
+                  <label className="text-[11px] font-extrabold text-slate-500 ml-1 block">
+                    Class
+                  </label>
+                  <input
+                    type="text"
+                    value={paperClassName}
+                    onChange={(e) => setPaperClassName(e.target.value)}
+                    placeholder="Class 3"
+                    className="glass-input w-full rounded-2xl px-3 py-2 text-xs font-extrabold mt-0.5"
+                  />
+                </div>
+                <div className="col-span-2 text-[10.5px] font-bold text-slate-500 pb-2 text-right truncate">
+                  Book: {selectedChapters[0].className} • {selectedChapters[0].subject}
+                </div>
+              </div>
+              <SubjectPicker
+                label="Paper Header Subject"
+                value={paperSubject}
+                onChange={setPaperSubject}
+                compact
+                extraChip={
+                  selectedChapters[0]?.subject
+                    ? {
+                        label: `Use Book: ${selectedChapters[0].subject}`,
+                        value: selectedChapters[0].subject,
+                      }
+                    : null
+                }
+              />
             </div>
 
             {/* Exam Title */}
@@ -1895,6 +1980,55 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
           )}
         </div>
       </div>
+
+      <QuickHeaderSheet
+        isOpen={showQuickHeader}
+        meta={{
+          ...defaultMeta,
+          schoolName,
+          address: schoolAddress,
+          className: paperClassName,
+          subject: paperSubject,
+          examName,
+          session: paperSession,
+          date: paperDate,
+          language: paperLanguage,
+          maxMarks: targetMarks,
+          time: examTime,
+          readingTimeNote,
+        }}
+        layout={{
+          ...defaultLayout,
+          worksheetMode: Boolean(worksheetMode),
+          showStudentStrip,
+        }}
+        onClose={() => setShowQuickHeader(false)}
+        onApply={(metaPatch, layoutPatch) => {
+          if (metaPatch.schoolName) setSchoolName(metaPatch.schoolName);
+          if (metaPatch.address !== undefined) setSchoolAddress(metaPatch.address);
+          if (metaPatch.className) setPaperClassName(metaPatch.className);
+          if (metaPatch.subject) setPaperSubject(metaPatch.subject);
+          if (metaPatch.examName) setExamName(metaPatch.examName);
+          if (metaPatch.session) setPaperSession(metaPatch.session);
+          if (metaPatch.date !== undefined) setPaperDate(metaPatch.date);
+          if (metaPatch.language) setPaperLanguage(metaPatch.language);
+          if (metaPatch.maxMarks) {
+            setTargetMarks(metaPatch.maxMarks);
+            setTargetMarksInput(String(metaPatch.maxMarks));
+          }
+          if (metaPatch.time) setExamTime(metaPatch.time);
+          if (metaPatch.readingTimeNote !== undefined) {
+            setReadingTimeNote(metaPatch.readingTimeNote);
+          }
+          if (layoutPatch?.worksheetMode !== undefined) {
+            setWorksheetMode(layoutPatch.worksheetMode);
+          }
+          if (layoutPatch?.showStudentStrip !== undefined) {
+            setShowStudentStrip(layoutPatch.showStudentStrip);
+          }
+          onToast('Paper header updated!');
+        }}
+      />
     </div>
   );
 };

@@ -47,6 +47,19 @@ const VALID_TYPES: QuestionType[] = [
   'passage',
 ];
 
+function isMathSubjectName(subject: string): boolean {
+  return /math|geometry|algebra|trigonometry|calculus|गणित/i.test(subject || '');
+}
+
+const MATH_PROMPT_RULES = [
+  'MATHEMATICS SPECIAL RULES:',
+  '- Wrap ALL formulas, fractions, roots, exponents, angles, degrees, and matrices in LaTeX ($...$ inline, e.g. "$\\frac{3}{4} + \\sqrt{16}$", "$\\angle ABC = 60^\\circ$"). Never use raw unicode fractions.',
+  '- For multi-part drills like "Find the value of: (i)... (ii)... (iii)...", put the prompt in "text", put each part in "subParts": ["..."], and set "subPartColumns": 2 or 3 for short expressions so they pack cleanly on A4.',
+  '- For geometry proofs, include "proofGiven" and "proofToProve" when explicitly stated.',
+  '- Include step-wise marking in "solutionSteps": [{"step": "Formula: $A = \\pi r^2$", "marks": "0.5"}, {"step": "Substitution & calculation", "marks": "1"}, {"step": "Final answer with unit", "marks": "0.5"}].',
+  '- If a question needs a textbook figure (triangle, circle, parallel lines, bar graph, coordinate plane, 3D solid), include a clean monochrome black-and-white vector SVG in "svgCode" using viewBox="0 0 240 180", stroke="#000", fill="none", crisp labels, and NO scripts/styles.',
+].join('\n');
+
 export function buildChapterDigitizePrompt(
   ctx: ChapterReviewContext,
   options: { verbatim?: boolean; includeAnswers?: boolean; extraNotes?: string } = {}
@@ -92,7 +105,17 @@ export function buildChapterDigitizePrompt(
     `          "marks": 1,`,
     `          "options": ["Option A", "Option B", "Option C", "Option D"],`,
     `          "matchPairs": [{"left": "Item 1", "right": "Match 1"}],`,
-    `          "subParts": ["Sub-part 1", "Sub-part 2"],`,
+    `          "subParts": ["Sub-part 1", "Sub-part 2"],
+              "subPartColumns": 2,
+              "proofGiven": "",
+              "proofToProve": "",
+              "solutionSteps": [{"step": "Formula / Step 1", "marks": "0.5"}, {"step": "Final Answer", "marks": "0.5"}],
+              "svgCode": "",
+          "subPartColumns": 2,
+          "proofGiven": "",
+          "proofToProve": "",
+          "solutionSteps": [{"step": "Formula / Step 1", "marks": "0.5"}, {"step": "Final Answer", "marks": "0.5"}],
+          "svgCode": "",`,
     `          "assertionText": "Only for assertion type",`,
     `          "reasonText": "Only for assertion type",`,
     `          "passageTitle": "Only for passage type",`,
@@ -169,6 +192,22 @@ function normalizeQuestion(raw: any, idx: number): QuestionItem {
   if (raw?.graphGrid) q.graphGrid = raw.graphGrid;
   if (raw?.figureBox) q.figureBox = raw.figureBox;
   if (raw?.mathVisual) q.mathVisual = raw.mathVisual;
+  if (raw?.subPartColumns === 1 || raw?.subPartColumns === 2 || raw?.subPartColumns === 3) {
+    q.subPartColumns = raw.subPartColumns;
+  }
+  if (raw?.proofGiven) q.proofGiven = String(raw.proofGiven).trim();
+  if (raw?.proofToProve) q.proofToProve = String(raw.proofToProve).trim();
+  if (typeof raw?.svgCode === 'string' && raw.svgCode.includes('<svg')) {
+    q.svgCode = raw.svgCode.trim();
+  }
+  if (Array.isArray(raw?.solutionSteps) && raw.solutionSteps.length > 0) {
+    q.solutionSteps = raw.solutionSteps
+      .map((st: any) => ({
+        step: String(st?.step || st?.text || '').trim(),
+        marks: String(st?.marks ?? '0.5').trim(),
+      }))
+      .filter((st: { step: string; marks: string }) => Boolean(st.step));
+  }
 
   return q;
 }
@@ -781,8 +820,8 @@ export function generateAutoPaperFromBank(
     meta: {
       ...baseMeta,
       ...(overrides?.metaPatch || {}),
-      className: primary.className,
-      subject: primary.subject,
+      className: overrides?.metaPatch?.className?.trim() || primary.className || baseMeta.className,
+      subject: overrides?.metaPatch?.subject?.trim() || primary.subject || baseMeta.subject,
       examName: overrides?.examName?.trim() || overrides?.metaPatch?.examName || baseMeta.examName,
       language: lang,
       maxMarks: overrides?.maxMarks || computedMarks,
@@ -861,8 +900,8 @@ export function buildPaperFromSelectedBankItems(
     meta: {
       ...baseMeta,
       ...(options?.metaPatch || {}),
-      className: first.className || baseMeta.className,
-      subject: first.subject || baseMeta.subject,
+      className: options?.metaPatch?.className?.trim() || first.className || baseMeta.className,
+      subject: options?.metaPatch?.subject?.trim() || first.subject || baseMeta.subject,
       examName: options?.examName?.trim() || options?.metaPatch?.examName || baseMeta.examName,
       language: lang,
       maxMarks: options?.maxMarks || computedMarks,
@@ -1049,6 +1088,23 @@ export function renameChapterInBank(
   const targetIds = new Set(summary.items.map((it) => it.id));
   const next = bank.map((entry) =>
     targetIds.has(entry.id) ? { ...entry, chapter: cleaned } : entry
+  );
+  return saveQuestionBankAll(next);
+}
+
+export function renameBookInBank(
+  bank: BankQuestion[],
+  oldClassName: string,
+  oldSubject: string,
+  newClassName: string,
+  newSubject: string
+): BankQuestion[] {
+  const cleanClass = newClassName.trim() || oldClassName;
+  const cleanSub = newSubject.trim() || oldSubject;
+  const next = bank.map((entry) =>
+    entry.className === oldClassName && entry.subject === oldSubject
+      ? { ...entry, className: cleanClass, subject: cleanSub }
+      : entry
   );
   return saveQuestionBankAll(next);
 }

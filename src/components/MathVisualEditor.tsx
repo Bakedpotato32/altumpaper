@@ -373,6 +373,12 @@ export const MathVisualEditor: React.FC<MathVisualEditorProps> = ({
                     { id: 'square', label: 'Square' },
                     { id: 'circle', label: 'Circle' },
                     { id: 'parallel', label: 'Parallel ||' },
+                    { id: 'chord', label: 'Chord' },
+                    { id: 'trapezium', label: 'Trapezium' },
+                    { id: 'cylinder', label: 'Cylinder' },
+                    { id: 'cone', label: 'Cone' },
+                    { id: 'cuboid', label: 'Cuboid' },
+                    { id: 'coordinate', label: 'XY Plane' },
                   ] as const
                 ).map((g) => (
                   <button

@@ -144,7 +144,7 @@ export interface MathVisual {
   nlMark?: number;
   nlJumpTo?: number;
   // 5. Geometry
-  geoShape?: 'triangle' | 'right-triangle' | 'rectangle' | 'square' | 'circle' | 'parallel';
+  geoShape?: 'triangle' | 'right-triangle' | 'rectangle' | 'square' | 'circle' | 'parallel' | 'chord' | 'trapezium' | 'cylinder' | 'cone' | 'cuboid' | 'coordinate';
   geoVertices?: string;
   geoLabel1?: string;
   geoLabel2?: string;
@@ -206,6 +206,14 @@ export interface QuestionItem {
   graphGrid?: GraphGrid;
   figureBox?: FigureBox;
   mathVisual?: MathVisual;
+  subPartColumns?: 1 | 2 | 3;
+  solutionSteps?: { step: string; marks: string }[];
+  proofGiven?: string;
+  proofToProve?: string;
+  svgCode?: string;
+  svgWidth?: number;
+  svgAlign?: FigureAlign;
+  svgOffsetX?: number;
 }
 
 export type DifficultyLevel = 'easy' | 'medium' | 'hard';

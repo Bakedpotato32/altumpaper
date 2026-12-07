@@ -27,6 +27,7 @@ import {
   getBankChapterSummaries,
   importChapterPackFromJSON,
   markBankQuestionsUsed,
+  renameBookInBank,
   renameChapterInBank,
   updateBankQuestionMeta,
   upsertQuestionsToChapterBank,
@@ -551,6 +552,23 @@ export default function App() {
     showToast(`Renamed chapter to "${newName}"`);
   };
 
+  const handleRenameBook = (
+    oldClassName: string,
+    oldSubject: string,
+    newClassName: string,
+    newSubject: string
+  ) => {
+    const next = renameBookInBank(
+      questionBank,
+      oldClassName,
+      oldSubject,
+      newClassName,
+      newSubject
+    );
+    setQuestionBank(next);
+    showToast(`Updated book to ${newClassName} • ${newSubject}`);
+  };
+
   const handleDeleteChapter = (summary: ChapterSummary) => {
     const removeIds = new Set(summary.items.map((i) => i.id));
     const next = saveQuestionBankAll(questionBank.filter((q) => !removeIds.has(q.id)));
@@ -860,6 +878,7 @@ export default function App() {
               onBuildPaperFromBank={handleBuildPaperFromBank}
               onDeleteChapter={handleDeleteChapter}
               onRenameChapter={handleRenameChapter}
+              onRenameBook={handleRenameBook}
               onUpdateBankMeta={handleUpdateBankMeta}
               onReplaceBank={handleReplaceBank}
               onImportChapterPack={handleImportChapterPack}

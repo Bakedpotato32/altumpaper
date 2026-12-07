@@ -475,6 +475,107 @@ export const MathVisualSvg: React.FC<{ visual: MathVisual; fillContainer?: boole
               <text x="90" y="90" fontSize="10" fontWeight="700">{l2 || 'x°'}</text>
             </>
           )}
+
+          {shape === 'chord' && (
+            <>
+              <circle cx="95" cy="68" r="50" fill="none" stroke="#000" strokeWidth="1.8" />
+              <circle cx="95" cy="68" r="2.2" fill="#000" />
+              {/* Chord AB */}
+              <line x1="56" y1="99" x2="134" y2="99" stroke="#000" strokeWidth="1.7" />
+              {/* Perpendicular OM */}
+              <line x1="95" y1="68" x2="95" y2="99" stroke="#000" strokeWidth="1.3" strokeDasharray="3,2" />
+              <polyline points="95,92 102,92 102,99" fill="none" stroke="#000" strokeWidth="1.1" />
+              {/* Radius OA */}
+              <line x1="95" y1="68" x2="56" y2="99" stroke="#000" strokeWidth="1.4" />
+              <text x="95" y="61" textAnchor="middle" fontSize="10" fontWeight="800">{v(0, 'O')}</text>
+              <text x="46" y="106" textAnchor="end" fontSize="10" fontWeight="800">{v(1, 'A')}</text>
+              <text x="142" y="106" textAnchor="start" fontSize="10" fontWeight="800">{v(2, 'B')}</text>
+              <text x="95" y="112" textAnchor="middle" fontSize="10" fontWeight="800">{v(3, 'M')}</text>
+              <text x="70" y="80" textAnchor="end" fontSize="9.5" fontWeight="700">{l1 || '5 cm'}</text>
+              <text x="114" y="88" textAnchor="start" fontSize="9.5" fontWeight="700">{l2 || '3 cm'}</text>
+            </>
+          )}
+
+          {shape === 'trapezium' && (
+            <>
+              <polygon points="55,30 135,30 165,104 25,104" fill="none" stroke="#000" strokeWidth="1.8" />
+              <line x1="55" y1="30" x2="55" y2="104" stroke="#000" strokeWidth="1.2" strokeDasharray="3,2" />
+              <polyline points="55,97 62,97 62,104" fill="none" stroke="#000" strokeWidth="1.1" />
+              <text x="49" y="26" textAnchor="end" fontSize="10" fontWeight="800">{v(0, 'A')}</text>
+              <text x="140" y="26" textAnchor="start" fontSize="10" fontWeight="800">{v(1, 'B')}</text>
+              <text x="171" y="108" textAnchor="start" fontSize="10" fontWeight="800">{v(2, 'C')}</text>
+              <text x="18" y="108" textAnchor="end" fontSize="10" fontWeight="800">{v(3, 'D')}</text>
+              <text x="95" y="23" textAnchor="middle" fontSize="9.5" fontWeight="700">{l1 || '8 cm'}</text>
+              <text x="95" y="118" textAnchor="middle" fontSize="9.5" fontWeight="700">{l2 || '14 cm'}</text>
+              <text x="61" y="70" textAnchor="start" fontSize="9.5" fontWeight="700">{l3 || 'h = 6 cm'}</text>
+            </>
+          )}
+
+          {shape === 'cylinder' && (
+            <>
+              <ellipse cx="95" cy="28" rx="38" ry="12" fill="none" stroke="#000" strokeWidth="1.7" />
+              <line x1="57" y1="28" x2="57" y2="104" stroke="#000" strokeWidth="1.7" />
+              <line x1="133" y1="28" x2="133" y2="104" stroke="#000" strokeWidth="1.7" />
+              <path d="M 57 104 A 38 12 0 0 0 133 104" fill="none" stroke="#000" strokeWidth="1.7" />
+              <path d="M 57 104 A 38 12 0 0 1 133 104" fill="none" stroke="#000" strokeWidth="1.2" strokeDasharray="3,2" />
+              <line x1="95" y1="28" x2="133" y2="28" stroke="#000" strokeWidth="1.2" strokeDasharray="3,2" />
+              <circle cx="95" cy="28" r="1.8" fill="#000" />
+              <text x="114" y="23" textAnchor="middle" fontSize="9.5" fontWeight="700">{l1 || 'r = 7 cm'}</text>
+              <text x="142" y="70" textAnchor="start" fontSize="9.5" fontWeight="700">{l2 || 'h = 10 cm'}</text>
+            </>
+          )}
+
+          {shape === 'cone' && (
+            <>
+              <line x1="95" y1="18" x2="52" y2="104" stroke="#000" strokeWidth="1.8" />
+              <line x1="95" y1="18" x2="138" y2="104" stroke="#000" strokeWidth="1.8" />
+              <path d="M 52 104 A 43 12 0 0 0 138 104" fill="none" stroke="#000" strokeWidth="1.7" />
+              <path d="M 52 104 A 43 12 0 0 1 138 104" fill="none" stroke="#000" strokeWidth="1.2" strokeDasharray="3,2" />
+              <line x1="95" y1="18" x2="95" y2="104" stroke="#000" strokeWidth="1.2" strokeDasharray="3,2" />
+              <line x1="95" y1="104" x2="138" y2="104" stroke="#000" strokeWidth="1.2" />
+              <text x="95" y="13" textAnchor="middle" fontSize="10" fontWeight="800">{v(0, 'A')}</text>
+              <text x="116" y="124" textAnchor="middle" fontSize="9.5" fontWeight="700">{l1 || 'r = 7 cm'}</text>
+              <text x="89" y="70" textAnchor="end" fontSize="9.5" fontWeight="700">{l2 || 'h = 12 cm'}</text>
+              <text x="128" y="60" textAnchor="start" fontSize="9.5" fontWeight="700">{l3 || 'l'}</text>
+            </>
+          )}
+
+          {shape === 'cuboid' && (
+            <>
+              <rect x="38" y="48" width="90" height="58" fill="none" stroke="#000" strokeWidth="1.7" />
+              <polyline points="38,48 64,26 154,26 154,84 128,106" fill="none" stroke="#000" strokeWidth="1.7" />
+              <line x1="128" y1="48" x2="154" y2="26" stroke="#000" strokeWidth="1.7" />
+              <polyline points="64,26 64,84 38,106" fill="none" stroke="#000" strokeWidth="1.1" strokeDasharray="3,2" />
+              <line x1="64" y1="84" x2="154" y2="84" stroke="#000" strokeWidth="1.1" strokeDasharray="3,2" />
+              <text x="83" y="120" textAnchor="middle" fontSize="9.5" fontWeight="700">{l1 || 'l = 8 cm'}</text>
+              <text x="150" y="102" textAnchor="start" fontSize="9.5" fontWeight="700">{l2 || 'b = 5 cm'}</text>
+              <text x="160" y="58" textAnchor="start" fontSize="9.5" fontWeight="700">{l3 || 'h = 4 cm'}</text>
+            </>
+          )}
+
+          {shape === 'coordinate' && (
+            <>
+              <line x1="20" y1="70" x2="170" y2="70" stroke="#000" strokeWidth="1.5" />
+              <line x1="95" y1="14" x2="95" y2="124" stroke="#000" strokeWidth="1.5" />
+              <polygon points="170,70 163,67 163,73" fill="#000" />
+              <polygon points="95,14 92,21 98,21" fill="#000" />
+              {[-2, -1, 1, 2].map((t) => (
+                <g key={t}>
+                  <line x1={95 + t * 28} y1="67" x2={95 + t * 28} y2="73" stroke="#000" strokeWidth="1.2" />
+                  <text x={95 + t * 28} y="83" textAnchor="middle" fontSize="8.5" fontWeight="700">{t}</text>
+                  <line x1="92" y1={70 - t * 22} x2="98" y2={70 - t * 22} stroke="#000" strokeWidth="1.2" />
+                  <text x="86" y={73 - t * 22} textAnchor="end" fontSize="8.5" fontWeight="700">{t}</text>
+                </g>
+              ))}
+              <circle cx="151" cy="48" r="3" fill="#000" />
+              <line x1="151" y1="48" x2="151" y2="70" stroke="#000" strokeWidth="1" strokeDasharray="2,2" />
+              <line x1="95" y1="48" x2="151" y2="48" stroke="#000" strokeWidth="1" strokeDasharray="2,2" />
+              <text x="155" y="43" textAnchor="start" fontSize="9.5" fontWeight="800">{l1 || 'P(2, 1)'}</text>
+              <text x="174" y="73" fontSize="9" fontWeight="800">X</text>
+              <text x="95" y="10" textAnchor="middle" fontSize="9" fontWeight="800">Y</text>
+              <text x="89" y="80" textAnchor="end" fontSize="8.5" fontWeight="800">O</text>
+            </>
+          )}
         </svg>
       </div>
     );

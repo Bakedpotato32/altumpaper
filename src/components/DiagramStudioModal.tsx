@@ -455,6 +455,58 @@ export const DiagramStudioModal: React.FC<DiagramStudioModalProps> = ({
               </div>
             )}
 
+            {/* 1-Tap Textbook Figure Presets */}
+            <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setFilterMode('ink');
+                  setThreshold(184);
+                  setContrast(175);
+                }}
+                className="btn-bouncy shrink-0 px-2.5 py-1 rounded-full bg-slate-900 text-white text-[10.5px] font-extrabold"
+              >
+                NCERT Sharp Ink
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFilterMode('clean');
+                  setThreshold(165);
+                  setContrast(145);
+                }}
+                className="btn-bouncy shrink-0 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10.5px] font-extrabold"
+              >
+                Soft Textbook Clean
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCropTop(12);
+                  setCropBottom(12);
+                  setCropLeft(6);
+                  setCropRight(6);
+                  setActiveTool('crop');
+                }}
+                className="btn-bouncy shrink-0 px-2.5 py-1 rounded-full bg-sky-50 border border-sky-200 text-sky-800 text-[10.5px] font-extrabold"
+              >
+                4:3 Focus Crop
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCropTop(0);
+                  setCropBottom(0);
+                  setCropLeft(0);
+                  setCropRight(0);
+                  setRotation(0);
+                }}
+                className="btn-bouncy shrink-0 px-2.5 py-1 rounded-full bg-white border border-slate-200 text-slate-600 text-[10.5px] font-bold"
+              >
+                Reset Crop
+              </button>
+            </div>
+
             {activeTool === 'crop' && (
               <div className="space-y-2.5 p-3 rounded-2xl bg-white/90 border border-slate-200/70">
                 <div className="grid grid-cols-2 gap-3">

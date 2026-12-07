@@ -1,3 +1,4 @@
+import { renderMathHtml } from './mathRender';
 import { formatMarksValue } from './paperHelpers';
 import type { ExamPaper, QuestionItem } from './types';
 
@@ -10,6 +11,12 @@ function esc(str: string): string {
 }
 
 function splitAnswerIntoSteps(q: QuestionItem): { text: string; marks: string }[] {
+  if (Array.isArray(q.solutionSteps) && q.solutionSteps.length > 0) {
+    return q.solutionSteps.map((st) => ({
+      text: st.step,
+      marks: st.marks || '0.5',
+    }));
+  }
   const ans = (q.answer || '').trim();
   const total = Number(q.marks) || 1;
 
@@ -131,7 +138,7 @@ export function generateStudyNotesHtml(
 
           if (q.subParts?.length) {
             extra += `<ol class="subparts">${q.subParts
-              .map((sp) => `<li>${esc(sp)}</li>`)
+              .map((sp) => `<li>${renderMathHtml(sp)}</li>`)
               .join('')}</ol>`;
           }
 
@@ -143,14 +150,14 @@ export function generateStudyNotesHtml(
             opts.showAnswers && q.answer
               ? `<div class="ans-pill">
                   <span class="ans-tag">${isHi ? 'उत्तर' : 'Ans'}</span>
-                  <span>${esc(q.answer)}</span>
+                  <span>${renderMathHtml(q.answer)}</span>
                 </div>`
               : '';
 
           return `<div class="q-card">
             <div class="q-top">
               <span class="q-num" style="background:${badgeColor};">Q${num}</span>
-              <div class="q-text">${esc(q.text)}</div>
+              <div class="q-text">${renderMathHtml(q.text)}</div>
               <span class="q-marks">${formatMarksValue(q.marks)}m</span>
             </div>
             ${extra}
@@ -299,7 +306,7 @@ export function generateMarkingSchemeHtml(
           const stepsHtml = steps
             .map(
               (st) => `<div class="step-row">
-                <span class="step-txt">• ${esc(st.text)}</span>
+                <span class="step-txt">• ${renderMathHtml(st.text)}</span>
                 <span class="step-m">[${st.marks}]</span>
               </div>`
             )
@@ -312,7 +319,7 @@ export function generateMarkingSchemeHtml(
           return `<tr>
             <td class="c bold">Q${num}</td>
             <td>
-              <div class="q-mini">${esc(q.text).slice(0, 110)}${q.text.length > 110 ? '…' : ''}</div>
+              <div class="q-mini">${renderMathHtml(q.text).slice(0, 110)}${q.text.length > 110 ? '…' : ''}</div>
               ${stepsHtml}
               ${orHtml}
             </td>

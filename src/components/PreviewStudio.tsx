@@ -83,6 +83,7 @@ import { ProjectorQuizModal } from './ProjectorQuizModal';
 import { MultiSetModal } from './MultiSetModal';
 import { buildPaperShareText, shareViaNativeSheet } from '../lib/printablesEngine';
 import { PrintPolishSheet } from './PrintPolishSheet';
+import { QuickHeaderSheet } from './QuickHeaderSheet';
 import {
   buildFillWordBankFromSection,
   formatMarksValue,
@@ -91,6 +92,7 @@ import {
   getMcqGridClass,
   shuffleMatchColumnB,
 } from '../lib/paperHelpers';
+import { sanitizeMathSvg } from '../lib/svgSanitizer';
 import { FigureBoxView, MathVisualSvg } from './MathVisualSvg';
 import { OmrSheetModal } from './OmrSheetModal';
 import { PreflightModal } from './PreflightModal';
@@ -216,6 +218,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   const [activePageIdx, setActivePageIdx] = useState(0);
   const [compactToolbar, setCompactToolbar] = useState(false);
   const [showPolishSheet, setShowPolishSheet] = useState(false);
+  const [showHeaderSheet, setShowHeaderSheet] = useState(false);
   const [showMultiSetModal, setShowMultiSetModal] = useState(false);
   const [showPrintablesModal, setShowPrintablesModal] = useState(false);
   const [showProjectorModal, setShowProjectorModal] = useState(false);
@@ -580,6 +583,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   useEffect(() => {
     onSheetToggle?.(
       showLayoutSheet ||
+        showHeaderSheet ||
         Boolean(wordBankEditor) ||
         showPreflight ||
         showReorder ||
@@ -1033,6 +1037,13 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         offsetX: q.diagramOffsetX || 0,
       };
     }
+    if (kind === 'svgCode') {
+      return {
+        widthPct: q.svgWidth || 46,
+        align: q.svgAlign || 'center',
+        offsetX: q.svgOffsetX || 0,
+      };
+    }
     if (kind === 'figureBox') {
       return {
         widthPct: q.figureBox?.widthPct || 42,
@@ -1079,6 +1090,12 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         ...(patch.align !== undefined ? { diagramAlign: patch.align } : {}),
         ...(patch.offsetX !== undefined ? { diagramOffsetX: patch.offsetX } : {}),
       });
+    } else if (kind === 'svgCode') {
+      updateQuestionInline(secId, q.id, {
+        ...(patch.widthPct !== undefined ? { svgWidth: patch.widthPct } : {}),
+        ...(patch.align !== undefined ? { svgAlign: patch.align } : {}),
+        ...(patch.offsetX !== undefined ? { svgOffsetX: patch.offsetX } : {}),
+      });
     } else if (kind === 'figureBox' && q.figureBox) {
       updateQuestionInline(secId, q.id, { figureBox: { ...q.figureBox, ...patch } });
     } else if (kind === 'mathVisual' && q.mathVisual) {
@@ -1092,6 +1109,8 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
     hapticWarn();
     if (kind === 'diagram') {
       updateQuestionInline(secId, qId, { diagram: undefined });
+    } else if (kind === 'svgCode') {
+      updateQuestionInline(secId, qId, { svgCode: undefined });
     } else if (kind === 'figureBox') {
       updateQuestionInline(secId, qId, { figureBox: undefined });
     } else if (kind === 'mathVisual') {
@@ -1227,10 +1246,27 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
     );
   };
 
+  const renderHeaderEditBadge = (isStatic: boolean) =>
+    isStatic ? null : (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          hapticTap();
+          setShowHeaderSheet(true);
+        }}
+        title="Quick Edit Paper Header"
+        className="no-print absolute top-0 right-0 z-20 px-2 py-0.5 rounded-full bg-sky-50/95 hover:bg-sky-100 border border-sky-300 text-sky-800 text-[9.5px] font-extrabold flex items-center gap-1 shadow-sm"
+      >
+        <PenLine className="w-2.5 h-2.5" /> Edit Header
+      </button>
+    );
+
   const renderPage1Header = (isStatic: boolean) => {
     if (headerStyle === 'cbse') {
       return (
-        <div className="border-b-[1.4pt] border-black pb-2 mb-2.5">
+        <div className="relative border-b-[1.4pt] border-black pb-2 mb-2.5">
+          {renderHeaderEditBadge(isStatic)}
           <div className="flex justify-between items-center text-[8.5pt] font-bold mb-1 gap-2">
             <span>{showStudentStrip ? (isHi ? 'नाम: ________________________' : 'Name: ________________________') : (isHi ? 'अनुक्रमांक: ______________' : 'Roll No.: ______________')}</span>
             {renderSetBadge()}
@@ -1296,7 +1332,8 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
 
     if (headerStyle === 'compact') {
       return (
-        <div className="border-b-[1.2pt] border-black pb-1.5 mb-2">
+        <div className="relative border-b-[1.2pt] border-black pb-1.5 mb-2">
+          {renderHeaderEditBadge(isStatic)}
           <div className="flex items-center justify-between gap-2">
             <div className="font-extrabold uppercase" style={{ fontSize: `${layout.fontSize + 2.5}pt` }}>
               {meta.schoolName}
@@ -1323,7 +1360,8 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
     }
 
     return (
-      <div className={`border-b-[1.3pt] border-black ${layout.compactHeader ? 'pb-1.5 mb-2' : 'pb-2.5 mb-3'}`}>
+      <div className={`relative border-b-[1.3pt] border-black ${layout.compactHeader ? 'pb-1.5 mb-2' : 'pb-2.5 mb-3'}`}>
+        {renderHeaderEditBadge(isStatic)}
         <div className="flex items-center justify-center gap-3 text-center relative">
           {meta.logoBase64 && (
             <img src={meta.logoBase64} alt="Logo" className="w-11 h-11 object-contain shrink-0" />
@@ -1698,6 +1736,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
       if (kind === 'figureBox' && !q.figureBox) return null;
       if (kind === 'mathVisual' && !q.mathVisual) return null;
       if (kind === 'graphGrid' && !q.graphGrid) return null;
+      if (kind === 'svgCode' && !q.svgCode) return null;
 
       const props = getFigureProps(q, kind);
       const isWrapped = props.align === 'wrap-left' || props.align === 'wrap-right';
@@ -1741,6 +1780,12 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
             <MathVisualSvg visual={q.mathVisual} fillContainer />
           )}
           {kind === 'graphGrid' && q.graphGrid && renderGraphSvg(q.graphGrid)}
+          {kind === 'svgCode' && q.svgCode && (
+            <div
+              className="w-full bg-white"
+              dangerouslySetInnerHTML={{ __html: sanitizeMathSvg(q.svgCode) }}
+            />
+          )}
         </InteractiveFigure>
       );
     };
@@ -1885,6 +1930,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                 {renderInteractiveFig('mathVisual', true)}
                 {renderInteractiveFig('figureBox', true)}
                 {renderInteractiveFig('graphGrid', true)}
+                {renderInteractiveFig('svgCode', true)}
                 {q.text && (
                   <div>
                     <MathText text={q.text} />
@@ -2066,6 +2112,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                 )}
 
                 {renderInteractiveFig('diagram', false)}
+                {renderInteractiveFig('svgCode', false)}
 
                 {q.type === 'mcq' && q.options && q.options.length > 0 && (
                   <div className={`grid ${mcqGridClass} gap-x-3 gap-y-0.5 mt-1 pl-1`}>
@@ -2080,21 +2127,56 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                   </div>
                 )}
 
-                {hasSubParts && (
-                  <div className="mt-1 pl-3 space-y-1">
-                    {q.subParts!.map((sp, sIdx) => (
-                      <div key={sIdx}>
-                        <div className="flex items-start gap-1">
-                          <span className="font-semibold shrink-0">
-                            ({toRoman(sIdx)})
-                          </span>
-                          <MathText text={sp} />
-                        </div>
-                        {needsWorksheetLines && renderWritingLines(2)}
+                {(q.proofGiven || q.proofToProve) && (
+                  <div className="mt-1 pl-2 border-l-[1.5px] border-black space-y-0.5 text-[0.95em]">
+                    {q.proofGiven && (
+                      <div>
+                        <span className="font-bold">Given: </span>
+                        <MathText text={q.proofGiven} />
                       </div>
-                    ))}
+                    )}
+                    {q.proofToProve && (
+                      <div>
+                        <span className="font-bold">To Prove: </span>
+                        <MathText text={q.proofToProve} />
+                      </div>
+                    )}
                   </div>
                 )}
+
+                {hasSubParts && (() => {
+                  const subList = q.subParts!;
+                  const maxLen = Math.max(...subList.map((s) => s.length));
+                  const autoCols = needsWorksheetLines
+                    ? 1
+                    : q.subPartColumns ||
+                      (subList.length >= 3 && maxLen <= 26
+                        ? 3
+                        : subList.length >= 2 && maxLen <= 44
+                        ? 2
+                        : 1);
+                  const gridCls =
+                    autoCols === 3
+                      ? 'mt-1 pl-3 grid grid-cols-3 gap-x-3 gap-y-1'
+                      : autoCols === 2
+                      ? 'mt-1 pl-3 grid grid-cols-2 gap-x-4 gap-y-1'
+                      : 'mt-1 pl-3 space-y-1';
+                  return (
+                    <div className={gridCls}>
+                      {subList.map((sp, sIdx) => (
+                        <div key={sIdx} className="min-w-0">
+                          <div className="flex items-start gap-1">
+                            <span className="font-semibold shrink-0">
+                              ({toRoman(sIdx)})
+                            </span>
+                            <MathText text={sp} />
+                          </div>
+                          {needsWorksheetLines && renderWritingLines(2)}
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
 
                 {q.type === 'match' && q.matchPairs && q.matchPairs.length > 0 && (
                   <table className="w-full mt-1.5 border-collapse border border-black">
@@ -2637,9 +2719,22 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                 hapticTap();
                 setShowPolishSheet(true);
               }}
-              className="btn-bouncy px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10.5px] font-extrabold flex items-center gap-1"
+              className="btn-bouncy shrink-0 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10.5px] font-extrabold flex items-center gap-1"
             >
-              <Sparkles className="w-3 h-3 text-emerald-600" /> T/F Box &amp; Polish
+              <Sparkles className="w-3 h-3 text-emerald-600" /> Polish
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap();
+                setShowHeaderSheet(true);
+              }}
+              className="btn-bouncy min-w-0 max-w-[68%] px-3 py-1 rounded-full bg-sky-50 border border-sky-200 text-sky-900 text-[10.5px] font-extrabold flex items-center gap-1.5"
+            >
+              <PenLine className="w-3 h-3 text-sky-600 shrink-0" />
+              <span className="truncate">
+                {meta.className} • {meta.subject} • {meta.examName}
+              </span>
             </button>
           </div>
           {/* Row 1: Always-Visible Compact Strip */}
@@ -4351,6 +4446,22 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
             text,
           });
           if (res.shared) onToast('Shared paper (' + res.method + ')!');
+        }}
+      />
+
+      <QuickHeaderSheet
+        isOpen={showHeaderSheet}
+        meta={paper.meta}
+        layout={paper.layout}
+        onClose={() => setShowHeaderSheet(false)}
+        onApply={(metaPatch, layoutPatch) => {
+          onChangePaper({
+            ...paper,
+            updatedAt: Date.now(),
+            meta: { ...paper.meta, ...metaPatch },
+            layout: layoutPatch ? { ...paper.layout, ...layoutPatch } : paper.layout,
+          });
+          onToast(`Header updated: ${metaPatch.className || paper.meta.className} • ${metaPatch.subject || paper.meta.subject}`);
         }}
       />
 
