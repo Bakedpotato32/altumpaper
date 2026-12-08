@@ -20,7 +20,7 @@ const LATEX_CMD_RE =
   /\\(frac|dfrac|tfrac|forall|times|theta|Theta|tan|text|textbf|textit|triangle|to|tau|beta|binom|bar|big|Big|begin|neq|nu|nabla|not|right|rho|rangle|cdot|cdots|cos|sin|sqrt|sum|sec|csc|cot|cup|cap|circ|deg|degree|div|delta|Delta|alpha|gamma|Gamma|lambda|Lambda|mu|omega|Omega|pi|Pi|phi|Phi|psi|Psi|sigma|Sigma|le|leq|ge|geq|pm|mp|approx|equiv|infty|int|lim|log|ln|left|langle|ldots|underline|overline|vec|hat|quad|qquad|end|matrix|pmatrix|bmatrix|cases|subset|subseteq|supset|in|notin|cup|cap|angle|perp|parallel|cong|sim|therefore|because|rightarrow|leftarrow|Rightarrow|Leftarrow)\b/g;
 
 function extractJsonBounds(raw: string): { text: string; stripped: boolean } {
-  let text = raw.replace(/^\uFEFF/, '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+  let text = raw.replace(/^\uFEFF/, '').replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '').trim();
   const orig = text;
 
   const fenceMatch = text.match(/```(?:json|jsonc|javascript|js)?\s*([\s\S]*?)```/i);
@@ -159,6 +159,13 @@ function healCommonSyntax(input: string): { text: string; changed: boolean } {
   text = text.replace(/}\s*{/g, '}, {');
   text = text.replace(/]\s*\[/g, '], [');
 
+  // Fix duplicate or leading commas like ,, or [, or {,
+  text = text.replace(/,\s*,+/g, ',');
+  text = text.replace(/([{\[])\s*,+/g, '$1');
+
+  // Fix missing comma between adjacent quoted strings in arrays on new lines
+  text = text.replace(/"\s*\n(\s*")/g, '",\n$1');
+
   // Fix missing comma after string/number/boolean/null before next quoted key on new line
   text = text.replace(/("|d|true|false|null|\}|\])\s*\n(\s*"[^"\n]+"s*:)/g, '$1,\n$2');
 
@@ -175,6 +182,64 @@ function healCommonSyntax(input: string): { text: string; changed: boolean } {
   text = text.replace(/,\s*([}\]])/g, '$1');
 
   return { text, changed: text !== before };
+}
+
+
+function healUnescapedInnerQuotes(input: string): { text: string; changed: boolean } {
+  let out = '';
+  let inStr = false;
+  let escaped = false;
+  let changed = false;
+
+  const isClosingQuote = (idx: number): boolean => {
+    let j = idx + 1;
+    while (j < input.length && /\s/.test(input[j])) j++;
+    if (j >= input.length) return true;
+    const ch = input[j];
+    if (ch === ':' || ch === '}' || ch === ']') return true;
+    if (ch === ',') {
+      let k = j + 1;
+      while (k < input.length && /\s/.test(input[k])) k++;
+      if (k >= input.length) return true;
+      const afterComma = input[k];
+      return /["{\[\-0-9tfn}\]]/.test(afterComma);
+    }
+    return false;
+  };
+
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (inStr) {
+      if (escaped) {
+        out += ch;
+        escaped = false;
+        continue;
+      }
+      if (ch === '\\') {
+        out += ch;
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') {
+        if (isClosingQuote(i)) {
+          inStr = false;
+          out += ch;
+        } else {
+          out += '\\"';
+          changed = true;
+        }
+        continue;
+      }
+      out += ch;
+    } else {
+      if (ch === '"') {
+        inStr = true;
+      }
+      out += ch;
+    }
+  }
+
+  return { text: out, changed };
 }
 
 function rescueTruncatedJson(input: string): string | null {
@@ -364,9 +429,18 @@ export function healAndParseJson<T = any>(rawInput: string): HealJsonResult<T> {
   if (s4.changed) repairs.push('Fixed commas / JSON syntax');
   try {
     return { ok: true, data: JSON.parse(s4.text) as T, repaired: true, repairs };
+  } catch {
+    // Continue to inner-quote healer
+  }
+
+  // Stage 4.5: Heal unescaped dialogue quotes inside strings (e.g. "He said "Hi"")
+  const s4b = healUnescapedInnerQuotes(s4.text);
+  if (s4b.changed) repairs.push('Escaped inner dialogue quotes');
+  try {
+    return { ok: true, data: JSON.parse(s4b.text) as T, repaired: true, repairs };
   } catch (finalErr: any) {
     // Stage 5: Rescue truncated AI output
-    const rescued = rescueTruncatedJson(s4.text);
+    const rescued = rescueTruncatedJson(s4b.text);
     if (rescued) {
       try {
         const parsedRescued = JSON.parse(rescued) as T;
@@ -378,7 +452,7 @@ export function healAndParseJson<T = any>(rawInput: string): HealJsonResult<T> {
     }
 
     // Stage 6: Build exact line/column diagnostic & 1-tap AI fix prompt
-    const diagnostic = buildDiagnostic(s4.text, finalErr);
+    const diagnostic = buildDiagnostic(s4b.text, finalErr);
     return {
       ok: false,
       repaired: false,

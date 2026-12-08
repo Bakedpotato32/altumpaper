@@ -447,13 +447,30 @@ export const DigitizeChapterModal: React.FC<DigitizeChapterModalProps> = ({
                 <span className="text-xs font-extrabold text-slate-700">
                   Paste AI JSON (1 or Multiple Chapters)
                 </span>
-                <button
-                  type="button"
-                  onClick={handlePasteClipboard}
-                  className="btn-bouncy px-3 py-1.5 rounded-full bg-slate-900 text-white text-[11px] font-extrabold flex items-center gap-1"
-                >
-                  <ClipboardPaste className="w-3.5 h-3.5" /> Paste Clipboard
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                    {rawJson.trim().length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRawJson('');
+                          setParseError(null);
+                          setParseDiagnostic(undefined);
+                          onToast('Cleared JSON');
+                        }}
+                        className="btn-bouncy whitespace-nowrap px-2.5 py-1.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-extrabold"
+                      >
+                        Clear
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handlePasteClipboard}
+                      className="btn-bouncy whitespace-nowrap px-3 py-1.5 rounded-full bg-slate-900 text-white text-[11px] font-extrabold flex items-center gap-1 shadow-sm"
+                    >
+                      <ClipboardPaste className="w-3.5 h-3.5" />
+                      Paste
+                    </button>
+                  </div>
               </div>
 
               <textarea

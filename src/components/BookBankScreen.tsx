@@ -17,14 +17,12 @@ import {
   Upload,
   Wand2,
   X,
-  Hash,
 } from 'lucide-react';
 import {
   buildReviewPaperFromChapterSummary,
   exportChapterPackToDownloads,
   findDuplicateGroupsInBank,
   getBankBookSummaries,
-  autoTagMissingBookQNos,
 } from '../lib/chapterBank';
 import type { ChapterSummary } from '../lib/chapterBank';
 import { hapticSuccess, hapticTap, hapticWarn } from '../lib/haptics';
@@ -117,11 +115,6 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
 
   const duplicateCount = useMemo(
     () => findDuplicateGroupsInBank(questionBank).reduce((s, g) => s + (g.items.length - 1), 0),
-    [questionBank]
-  );
-
-  const missingQNoCount = useMemo(
-    () => questionBank.filter((q) => !q.question.bookQNo || !q.question.bookQNo.trim()).length,
     [questionBank]
   );
 
@@ -255,27 +248,6 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
-                {onReplaceBank && missingQNoCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      hapticTap();
-                      const res = autoTagMissingBookQNos(questionBank);
-                      if (res.taggedCount > 0) {
-                        onReplaceBank(
-                          res.updated,
-                          `Auto-tagged Book Q.Nos on ${res.taggedCount} questions!`
-                        );
-                      } else {
-                        onToast('All questions already have Book Q.Nos.');
-                      }
-                    }}
-                    className="btn-bouncy px-2.5 py-1.5 rounded-full text-[11px] font-extrabold flex items-center gap-1 border shadow-sm bg-indigo-50 border-indigo-200 text-indigo-800"
-                  >
-                    <Hash className="w-3.5 h-3.5 text-indigo-600" />
-                    Tag Q# ({missingQNoCount})
-                  </button>
-                )}
                 {onReplaceBank && (
                   <button
                     type="button"

@@ -142,6 +142,20 @@ export const ImportModal: React.FC<ImportModalProps> = ({
             <ClipboardPaste className="w-4 h-4" />
             1-Tap Paste
           </button>
+          {rawText.trim().length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setRawText('');
+                setError(null);
+                setDiagnostic(undefined);
+                onToast('Cleared JSON box');
+              }}
+              className="btn-bouncy px-3 py-2 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-extrabold"
+            >
+              Clear
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {

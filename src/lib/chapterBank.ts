@@ -92,7 +92,7 @@ export function buildChapterDigitizePrompt(
     `6. BOOK QUESTION NUMBERS: Always capture the exact printed textbook question/exercise number in "bookQNo" (e.g. "Q.1", "Q.4", "Ex 4.2 Q.3", "B.2") and keep "text" clean without repeating that number at the start.`,
     `7. BOOK QUESTION NUMBERS: Capture the exact printed textbook question/exercise number in "bookQNo" (e.g. "Q.1", "Q.4", "Ex 4.2 Q.3") and keep "text" clean without repeating that prefix.`,
     `8. Assign sensible default "marks" (1 for MCQ/Fill/TF, 2-3 for Short, 4-5 for Long, or total pairs for Match).`,
-    `7. Return ONLY raw valid JSON (no markdown fences, no commentary outside JSON).`,
+    `7. Return ONLY raw valid JSON (no markdown fences, no commentary). For dialogue/quotes inside text or answers, use single quotes ('...') instead of double quotes.`,
     options.extraNotes?.trim() ? `8. Teacher Note: ${options.extraNotes.trim()}` : '',
     ``,
     `EXACT JSON SCHEMA:`,
@@ -1188,7 +1188,7 @@ export function buildMultiChapterDigitizePrompt(
       ? `6. Include a concise, accurate "answer" field for every question so the teacher's Answer Key works automatically.`
       : `6. Leave "answer" as an empty string "" unless explicitly printed in the photo.`,
     `7. Assign sensible default "marks" (1 for MCQ/Fill/TF, 2-3 for Short, 4-5 for Long, or total pairs for Match).`,
-    `8. Return ONLY raw valid JSON (no markdown fences, no commentary outside JSON).`,
+    `8. Return ONLY raw valid JSON (no markdown fences, no commentary). For dialogue/quotes inside text or answers, use single quotes ('...') instead of double quotes.`,
     params.extraNotes?.trim() ? `9. Teacher Note: ${params.extraNotes.trim()}` : '',
     ``,
     `EXACT JSON SCHEMA:`,
