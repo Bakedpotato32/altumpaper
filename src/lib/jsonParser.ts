@@ -118,10 +118,31 @@ function normalizeQuestion(rawQ: any): QuestionItem {
   const parsedMarks = Number(rawQ?.marks);
   const marks = Number.isFinite(parsedMarks) && parsedMarks >= 0 ? parsedMarks : 1;
 
+  let rawText = String(rawQ?.text || rawQ?.question || '').trim();
+  let bookQNo = String(
+    rawQ?.bookQNo || rawQ?.qNo || rawQ?.questionNo || rawQ?.qNumber || rawQ?.bookNumber || ''
+  ).trim();
+  if (!bookQNo && rawText) {
+    const exMatch = rawText.match(/^(Ex\.?\s*\d+(?:\.\d+)?\s*Q\.?\s*\d+[a-z]?)[.):\-]?\s+/i);
+    const qMatch = rawText.match(/^(?:Q\.?|प्र\.?)\s*(\d+(?:\.[a-z0-9]+)?)[.):\-]?\s+/i);
+    const numMatch = rawText.match(/^(\d{1,3})[.)]\s+/);
+    if (exMatch) {
+      bookQNo = exMatch[1].replace(/\s+/g, ' ').trim();
+      rawText = rawText.slice(exMatch[0].length).trim();
+    } else if (qMatch) {
+      bookQNo = 'Q.' + qMatch[1];
+      rawText = rawText.slice(qMatch[0].length).trim();
+    } else if (numMatch) {
+      bookQNo = 'Q.' + numMatch[1];
+      rawText = rawText.slice(numMatch[0].length).trim();
+    }
+  }
+
   return {
     id: makeId('q'),
+    ...(bookQNo ? { bookQNo } : {}),
     type,
-    text: String(rawQ?.text || rawQ?.question || '').trim(),
+    text: rawText,
     marks,
     options: Array.isArray(rawQ?.options)
       ? rawQ.options.map((o: any) => String(o).replace(/^[(\[]?[a-dA-D1-4][)\].:\-]\s*/, '').trim())

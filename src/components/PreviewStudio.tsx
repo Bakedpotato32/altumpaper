@@ -14,6 +14,7 @@ import {
   FilePlus,
   CircleDot,
   Columns2,
+  Copy,
   Download,
   Edit3,
   FilePlus2,
@@ -722,7 +723,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
     onChangePaper({
       ...paper,
       sections: paper.sections.map((s) =>
-        s.id === sec.id ? { ...s, attemptAny: next > 0 ? next : undefined } : s
+        s.id === sec.id ? { ...s, attemptAny: next > 0 ? next : undefined, attemptCount: next > 0 ? next : undefined } : s
       ),
     });
     onToast(
@@ -1588,8 +1589,13 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
 
     if (blk.kind === 'sec-header') {
       const { sec } = blk;
-      const hasAttemptAny =
-        Boolean(sec.attemptAny) && sec.attemptAny! > 0 && sec.attemptAny! < sec.questions.length;
+      const attemptLim =
+        sec.attemptAny && sec.attemptAny > 0
+          ? sec.attemptAny
+          : sec.attemptCount && sec.attemptCount > 0
+          ? sec.attemptCount
+          : 0;
+      const hasAttemptAny = attemptLim > 0 && attemptLim < sec.questions.length;
       const secMarks = calculateSectionMarks(sec);
       const hasWordBank = Boolean(sec.wordBank && sec.wordBank.length > 0);
       const isSecSelected = !isStatic && selectedSecId === sec.id;
@@ -1625,8 +1631,8 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                 >
                   (
                   {isHi
-                    ? `किन्हीं ${sec.attemptAny} प्रश्नों के उत्तर दीजिए`
-                    : `Attempt any ${sec.attemptAny}`}
+                    ? `किन्हीं ${attemptLim} प्रश्नों के उत्तर दीजिए`
+                    : `Attempt any ${attemptLim}`}
                   {layout.showMarksBadge ? ` — ${secMarks} Marks` : ''})
                 </span>
               )}
@@ -3343,7 +3349,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               </button>
             </div>
 
-                        <div className={`grid ${!isReviewMode && onSwapFromBank ? 'grid-cols-3' : 'grid-cols-2'} gap-2`}>
+                        <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => {
@@ -3372,6 +3378,34 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                   <Shuffle className="w-3.5 h-3.5 text-sky-600" /> Swap Q
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  hapticSuccess();
+                  const sId = activeSelection.sec.id;
+                  const qObj = activeSelection.q;
+                  const cloned: QuestionItem = {
+                    ...JSON.parse(JSON.stringify(qObj)),
+                    id: `q-clone-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                  };
+                  onUpdatePaper((prev) => ({
+                    ...prev,
+                    sections: prev.sections.map((s) => {
+                      if (s.id !== sId) return s;
+                      const idx = s.questions.findIndex((x) => x.id === qObj.id);
+                      const nextQs = [...s.questions];
+                      nextQs.splice(idx >= 0 ? idx + 1 : nextQs.length, 0, cloned);
+                      return { ...s, questions: nextQs };
+                    }),
+                  }));
+                  clearSelection();
+                  onToast('Cloned question right below!');
+                }}
+                className="btn-bouncy py-2 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-800 text-[11px] font-extrabold flex items-center justify-center gap-1"
+              >
+                <Copy className="w-3.5 h-3.5 text-indigo-600" /> Clone Q
+              </button>
 
               <button
                 type="button"
@@ -4514,6 +4548,12 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         onAutoFillHelpBoxes={handleAutoFillHelpBoxes}
         onShuffleAllMatches={handleShuffleAllMatches}
         onSetSectionMarks={handleSetSectionMarks}
+        onUpdateSection={(sectionId, patch) =>
+          onUpdatePaper((prev) => ({
+            ...prev,
+            sections: prev.sections.map((s) => (s.id === sectionId ? { ...s, ...patch } : s)),
+          }))
+        }
         onOpenMultiSet={() => {
           setShowPolishSheet(false);
           setShowMultiSetModal(true);

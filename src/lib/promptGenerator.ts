@@ -77,6 +77,7 @@ STRICT FORMATTING RULES:
    - For Data Tables / Spreadsheet tables inside any question: add "table": { "headers": ["Col 1", "Col 2"], "rows": [["val1", "val2"]], "spreadsheetMode": false } (set "spreadsheetMode": true for Excel/LibreOffice Calc questions).
    - For SQL, HTML, Python, or Calc formula snippets: add "codeBlock": "SELECT * FROM Students;".
    - For Primary Missing-Number / Counting Grids: add "numberGrid": { "items": ["11", "", "13", "", "15"], "cols": 5 } (use "" for empty boxes students fill in).
+   - Textbook Question Number: Always include "bookQNo" (e.g. "Q.1", "Q.4", "Ex 4.2 Q.3") matching the exact printed number in the textbook, and do NOT repeat that number prefix inside "text".
 5. OUTPUT ONLY RAW VALID JSON. Do NOT include any explanation, greeting, or text before or after the JSON block.
 
 REQUIRED JSON SCHEMA:
@@ -90,6 +91,7 @@ REQUIRED JSON SCHEMA:
       "attemptAny": 0,
       "questions": [
         {
+          "bookQNo": "Q.1",
           "type": "mcq",
           "text": "Question text here",
           "marks": 1,

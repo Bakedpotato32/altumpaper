@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { LiquidSegment } from './LiquidSegment';
 import {
   ArrowLeft,
   ArrowRight,
@@ -19,6 +20,10 @@ import {
   Star,
   Wand2,
   X,
+  ChevronDown,
+  ChevronUp,
+  Scale,
+  SlidersHorizontal,
 } from 'lucide-react';
 import {
   buildPaperFromSelectedBankItems,
@@ -173,6 +178,8 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
 
   // Step 2: Manual Picker State
   const [manualSearch, setManualSearch] = useState('');
+  const [showPickerFilters, setShowPickerFilters] = useState(false);
+  const [expandedCardIds, setExpandedCardIds] = useState<string[]>([]);
   const [manualChapterFilter, setManualChapterFilter] = useState<string>('ALL');
   const [manualTypeFilter, setManualTypeFilter] = useState<QuestionType | 'ALL'>('ALL');
   const [pickedIds, setPickedIds] = useState<string[]>([]);
@@ -435,8 +442,15 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
         return false;
       }
       if (q) {
-        const hay = `${e.question.text || ''} ${e.chapter || ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+        const rawQNo = (e.question.bookQNo || "").toLowerCase();
+        const normQNo = rawQNo.replace(/[\s.#:-]+/g, "");
+        const normQuery = q.replace(/[\s.#:-]+/g, "");
+        const optStr = Array.isArray(e.question.options) ? e.question.options.join(" ") : "";
+        const hay = `${rawQNo} ${e.question.text || ""} ${optStr} ${e.question.answer || ""} ${e.chapter || ""}`.toLowerCase();
+        const qNoHit =
+          (normQNo && (normQNo === normQuery || normQNo.includes(normQuery) || ("q" + normQuery) === normQNo)) ||
+          (rawQNo && rawQNo.includes(q));
+        if (!qNoHit && !hay.includes(q)) return false;
       }
       return true;
     });
@@ -607,45 +621,75 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
   const exactMatch = targetMarks > 0 && Math.abs(manualPickedMarks - targetMarks) < 0.01;
   const overTarget = targetMarks > 0 && manualPickedMarks > targetMarks + 0.01;
 
+  const isFullPicker = step === 2 && mode === "manual";
+  const activeFilterCount =
+    (manualChapterFilter !== "ALL" ? 1 : 0) +
+    (manualStarredOnly ? 1 : 0) +
+    (manualDiffFilter !== "ALL" ? 1 : 0);
+
+  const toggleCardExpand = (id: string) => {
+    hapticTap();
+    setExpandedCardIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
   return (
     <div
       onClick={onClose}
-      className="no-print fixed inset-0 z-[80] bg-slate-900/35 backdrop-blur-md flex items-end sm:items-center justify-center p-2 sm:p-4"
+      className={`no-print fixed inset-0 z-[80] bg-slate-900/40 backdrop-blur-md flex items-end sm:items-center justify-center ${
+        isFullPicker ? "p-0 sm:p-3" : "p-2 sm:p-4"
+      }`}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="glass-sheet w-full max-w-lg rounded-[32px] flex flex-col max-h-[92vh] overflow-hidden animate-sheet-up"
+        className={`glass-sheet w-full flex flex-col overflow-hidden animate-sheet-up ${
+          isFullPicker
+            ? "h-[100dvh] sm:h-[94vh] sm:max-w-2xl rounded-none sm:rounded-[32px]"
+            : "max-w-lg rounded-[32px] max-h-[92vh]"
+        }`}
       >
         {/* Wizard Header */}
-        <div className="p-4 pb-3 border-b border-slate-200/70 shrink-0 space-y-2.5">
-          <div className="w-10 h-1.5 rounded-full bg-slate-300/80 mx-auto" />
+        <div
+          className={`border-b border-white/70 shrink-0 ${
+            isFullPicker ? "px-3.5 pt-2.5 pb-2 space-y-2" : "p-4 pb-3 space-y-2.5"
+          }`}
+          style={isFullPicker ? { paddingTop: "max(0.65rem, env(safe-area-inset-top))" } : undefined}
+        >
+          {!isFullPicker && (
+            <div className="w-10 h-1.5 rounded-full bg-slate-400/45 mx-auto" />
+          )}
 
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
               <div
-                className={`w-9 h-9 rounded-2xl text-white flex items-center justify-center shadow-sm shrink-0 ${
-                  mode === 'auto'
-                    ? 'bg-gradient-to-br from-emerald-500 to-sky-500'
-                    : 'bg-slate-900'
+                className={`rounded-2xl text-white flex items-center justify-center shadow-sm shrink-0 ${
+                  isFullPicker ? "w-8 h-8" : "w-9 h-9"
+                } ${
+                  mode === "auto"
+                    ? "bg-gradient-to-br from-emerald-500 to-sky-500"
+                    : "bg-gradient-to-br from-slate-800 to-slate-950"
                 }`}
               >
-                {mode === 'auto' ? (
+                {mode === "auto" ? (
                   <Wand2 className="w-4 h-4" />
                 ) : (
                   <ListChecks className="w-4 h-4" />
                 )}
               </div>
               <div className="min-w-0">
-                <h3 className="text-base font-extrabold text-slate-900 truncate">
-                  {mode === 'auto' ? 'Auto Paper Builder' : 'Custom Paper Builder'}
-                </h3>
+                <div className="flex items-center gap-1.5">
+                  <h3 className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
+                    {mode === "auto" ? "Auto Paper Builder" : "Custom Paper Builder"}
+                  </h3>
+                </div>
                 <button
                   type="button"
                   onClick={() => {
                     hapticTap();
                     setShowQuickHeader(true);
                   }}
-                  className="mt-0.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900 text-[10.5px] font-extrabold max-w-full"
+                  className="mt-0.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full glass-nav-pill text-slate-800 text-[10.5px] font-extrabold max-w-full"
                 >
                   <PenLine className="w-2.5 h-2.5 text-sky-600 shrink-0" />
                   <span className="truncate">
@@ -657,41 +701,26 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="btn-bouncy w-8 h-8 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center shrink-0"
+              className="btn-bouncy w-8 h-8 rounded-full glass-pill text-slate-700 flex items-center justify-center shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
-          {/* 2-Step Segmented Bar */}
-          <div className="grid grid-cols-2 gap-1.5 bg-slate-100/90 p-1 rounded-2xl">
-            <button
-              type="button"
-              onClick={() => {
-                hapticTap();
-                setStep(1);
-              }}
-              className={`py-1.5 rounded-xl text-xs font-extrabold transition-all ${
-                step === 1 ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600'
-              }`}
-            >
-              1. Paper Setup
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                hapticTap();
-                setStep(2);
-              }}
-              className={`py-1.5 rounded-xl text-xs font-extrabold transition-all ${
-                step === 2 ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600'
-              }`}
-            >
-              {mode === 'auto' ? '2. Question Counts' : `2. Pick Qs (${pickedIds.length})`}
-            </button>
-          </div>
+          {/* Finger-Draggable Liquid Glass 2-Step Bar */}
+          <LiquidSegment<"1" | "2">
+            options={[
+              { id: "1", label: "1. Paper Setup" },
+              {
+                id: "2",
+                label: mode === "auto" ? "2. Question Counts" : `2. Pick Qs (${pickedIds.length})`,
+              },
+            ]}
+            value={String(step) as "1" | "2"}
+            onChange={(v) => setStep(Number(v) as 1 | 2)}
+            size="sm"
+          />
         </div>
-
         {/* ===== STEP 1: PAPER SETUP ===== */}
         {step === 1 ? (
           <div className="p-4 space-y-3.5 overflow-y-auto flex-1">
@@ -1497,43 +1526,66 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
             </div>
           </div>
           ) : (
-          /* ===== STEP 2B: UPGRADED MANUAL PICKER WITH TARGET MARKS BAR & INLINE MARKS ===== */
+          /* ===== STEP 2B: FULL-SCREEN LIQUID GLASS QUESTION PICKER (v8.1) ===== */
           <div className="flex flex-col flex-1 min-h-0">
-            <div className="px-4 pt-3 pb-2.5 border-b border-slate-200/70 space-y-2 shrink-0 bg-white/60">
-              {/* Sticky Manual Live Marks Pill */}
-            <div className="sticky top-0 z-20 -mx-1 px-3 py-2.5 rounded-2xl bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-sm space-y-2">
+            <div className="px-3.5 pt-2 pb-2 border-b border-white/70 space-y-2 shrink-0 bg-white/45 backdrop-blur-md">
+              {/* Slim Live Marks Strip + Collapsible Filter Toggle */}
               <div className="flex items-center justify-between gap-2">
-                <div className="text-xs font-extrabold text-slate-900">
-                  Selected: {pickedIds.length} Qs •{' '}
-                  <span className="text-emerald-700">
-                    {formatMarksValue(liveManualTotalMarks)} / {targetMarks}m
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-xs font-extrabold text-slate-900 shrink-0">
+                    {pickedIds.length} Qs
+                  </span>
+                  <span className="text-xs font-extrabold text-emerald-700 shrink-0">
+                    {formatMarksValue(liveManualTotalMarks)}/{targetMarks}m
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold truncate ${
+                      Math.abs(liveManualTotalMarks - targetMarks) < 0.01
+                        ? "bg-emerald-500/15 text-emerald-800"
+                        : liveManualTotalMarks > targetMarks
+                        ? "bg-rose-500/15 text-rose-700"
+                        : "bg-amber-500/15 text-amber-800"
+                    }`}
+                  >
+                    {Math.abs(liveManualTotalMarks - targetMarks) < 0.01
+                      ? "Exact Target"
+                      : liveManualTotalMarks < targetMarks
+                      ? `${formatMarksValue(targetMarks - liveManualTotalMarks)}m left`
+                      : `+${formatMarksValue(liveManualTotalMarks - targetMarks)}m over`}
                   </span>
                 </div>
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                    Math.abs(liveManualTotalMarks - targetMarks) < 0.01
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : liveManualTotalMarks > targetMarks
-                      ? 'bg-rose-100 text-rose-700'
-                      : 'bg-amber-100 text-amber-800'
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticTap();
+                    setShowPickerFilters((v) => !v);
+                  }}
+                  className={`btn-bouncy shrink-0 px-2.5 py-1 rounded-full text-[11px] font-extrabold flex items-center gap-1 border ${
+                    showPickerFilters || activeFilterCount > 0
+                      ? "bg-slate-900 text-white border-slate-900 shadow-sm"
+                      : "glass-nav-pill text-slate-800 border-white"
                   }`}
                 >
-                  {Math.abs(liveManualTotalMarks - targetMarks) < 0.01
-                    ? 'Target Reached ✓'
-                    : liveManualTotalMarks < targetMarks
-                    ? `${formatMarksValue(targetMarks - liveManualTotalMarks)}m left`
-                    : `+${formatMarksValue(liveManualTotalMarks - targetMarks)}m over`}
-                </span>
+                  <SlidersHorizontal className="w-3 h-3" />
+                  <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}</span>
+                  {showPickerFilters ? (
+                    <ChevronUp className="w-3 h-3" />
+                  ) : (
+                    <ChevronDown className="w-3 h-3" />
+                  )}
+                </button>
               </div>
 
-              <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
+              {/* Thin Marks Progress Bar */}
+              <div className="w-full h-1 rounded-full bg-slate-200/80 overflow-hidden">
                 <div
-                  className={`h-full rounded-full transition-all ${
+                  className={`h-full rounded-full transition-all duration-300 ${
                     Math.abs(liveManualTotalMarks - targetMarks) < 0.01
-                      ? 'bg-emerald-500'
+                      ? "bg-emerald-500"
                       : liveManualTotalMarks > targetMarks
-                      ? 'bg-rose-500'
-                      : 'bg-gradient-to-r from-emerald-500 to-sky-500'
+                      ? "bg-rose-500"
+                      : "bg-gradient-to-r from-emerald-500 to-sky-500"
                   }`}
                   style={{
                     width: `${Math.min(100, Math.round((liveManualTotalMarks / Math.max(1, targetMarks)) * 100))}%`,
@@ -1541,196 +1593,39 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                 />
               </div>
 
-              {/* Manual Smart Actions */}
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <button
-                  type="button"
-                  onClick={handleManualAutoFillRemaining}
-                  className="btn-bouncy px-2.5 py-1.5 rounded-xl bg-slate-900 text-white text-[10px] font-extrabold flex items-center gap-1"
-                >
-                  <Sparkles className="w-3 h-3 text-emerald-400" />
-                  Auto-Fill Remaining
-                </button>
-
-                <button
-                  type="button"
-                  disabled={pickedIds.length === 0}
-                  onClick={handleManualBalanceMarks}
-                  className="btn-bouncy px-2.5 py-1.5 rounded-xl bg-sky-50 border border-sky-200 text-sky-800 text-[10px] font-extrabold disabled:opacity-40"
-                >
-                  ⚖️ Balance Marks
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    hapticTap();
-                    setWholeMarksOnly(!wholeMarksOnly);
-                  }}
-                  className={`px-2 py-1.5 rounded-xl text-[10px] font-extrabold border ${
-                    wholeMarksOnly
-                      ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                      : 'bg-white border-slate-200 text-slate-500'
-                  }`}
-                >
-                  {wholeMarksOnly ? 'Whole ✓' : '½m'}
-                </button>
-
-                {pickedIds.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      hapticTap();
-                      setPickedIds([]);
-                      setMarksByBankId({});
-                    }}
-                    className="ml-auto px-2 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-extrabold"
-                  >
-                    Clear
-                  </button>
-                )}
-              </div>
-
-              {/* 1-Tap Bulk Marks by Type for Picked Questions */}
-              {manualPickedByType.length > 0 && (
-                <div className="flex items-center gap-1.5 overflow-x-auto pt-0.5">
-                  {manualPickedByType.map(([type, items]) => {
-                    const currM =
-                      marksByBankId[items[0].id] ?? (Number(items[0].question.marks) || 1);
-                    return (
-                      <div
-                        key={type}
-                        className="shrink-0 flex items-center gap-1 px-2 py-1 rounded-xl bg-slate-50 border border-slate-200/80 text-[10px] font-extrabold text-slate-700"
-                      >
-                        <span className="uppercase">{type}</span>
-                        <span className="text-slate-400">({items.length})</span>
-                        <button
-                          type="button"
-                          onClick={() => setBulkMarksForManualType(type, -1)}
-                          className="w-4 h-4 rounded bg-white border border-slate-200 flex items-center justify-center"
-                        >
-                          <Minus className="w-2.5 h-2.5" />
-                        </button>
-                        <span className="text-emerald-700 min-w-[20px] text-center">
-                          {formatMarksValue(currM)}m
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setBulkMarksForManualType(type, 1)}
-                          className="w-4 h-4 rounded bg-white border border-slate-200 flex items-center justify-center"
-                        >
-                          <Plus className="w-2.5 h-2.5" />
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-              {/* Search Questions */}
+              {/* Always-Visible Search Bar */}
               <div className="relative">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={manualSearch}
                   onChange={(e) => setManualSearch(e.target.value)}
-                  placeholder="Search questions in selected chapters..."
-                  className="glass-input w-full rounded-xl pl-8 pr-3 py-1.5 text-xs font-semibold"
+                  placeholder="Search questions, keywords, or Q. number..."
+                  className="glass-input w-full rounded-full pl-8 pr-8 py-1.5 text-xs font-semibold"
                 />
-              </div>
-
-              {/* Chapter Filter Pills */}
-              {selectedChapters.length > 1 && (
-                <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+                {manualSearch && (
                   <button
                     type="button"
-                    onClick={() => setManualChapterFilter('ALL')}
-                    className={`btn-bouncy shrink-0 px-2.5 py-1 rounded-full text-[10.5px] font-extrabold border ${
-                      manualChapterFilter === 'ALL'
-                        ? 'bg-emerald-600 text-white border-emerald-600'
-                        : 'bg-white text-slate-600 border-slate-200'
-                    }`}
+                    onClick={() => setManualSearch("")}
+                    className="w-5 h-5 rounded-full bg-slate-200/90 text-slate-600 flex items-center justify-center absolute right-2 top-1/2 -translate-y-1/2"
                   >
-                    All {selectedChapters.length} Ch
+                    <X className="w-3 h-3" />
                   </button>
-                  {selectedChapters.map((ch) => (
-                    <button
-                      key={ch.key}
-                      type="button"
-                      onClick={() => setManualChapterFilter(ch.chapter)}
-                      className={`btn-bouncy shrink-0 px-2.5 py-1 rounded-full text-[10.5px] font-bold border max-w-[140px] truncate ${
-                        manualChapterFilter === ch.chapter
-                          ? 'bg-emerald-600 text-white border-emerald-600'
-                          : 'bg-white text-slate-600 border-slate-200'
-                      }`}
-                    >
-                      {ch.chapter} ({ch.totalQuestions})
-                    </button>
-                  ))}
-                </div>
-              )}
+                )}
+              </div>
 
-              {/* Live Per-Chapter Pick Breakdown */}
-              {manualPickedByChapter.length > 0 && selectedChapters.length > 1 && (
-                <div className="flex items-center gap-1 overflow-x-auto text-[10px] font-extrabold text-emerald-800">
-                  <span className="shrink-0 text-slate-500">Picked:</span>
-                  {manualPickedByChapter.map(([chName, cnt]) => (
-                    <span
-                      key={chName}
-                      className="shrink-0 px-2 py-0.5 rounded-full bg-emerald-100 border border-emerald-200 max-w-[120px] truncate"
-                    >
-                      {chName}: {cnt}
-                    </span>
-                  ))}
-                </div>
-              )}
-
-              {/* Star & Difficulty Filter Pills */}
+              {/* Always-Visible Type Filter Pills */}
               <div className="flex gap-1.5 overflow-x-auto pb-0.5">
                 <button
                   type="button"
                   onClick={() => {
                     hapticTap();
-                    setManualStarredOnly(!manualStarredOnly);
+                    setManualTypeFilter("ALL");
                   }}
-                  className={`btn-bouncy shrink-0 px-2.5 py-1 rounded-full text-[10.5px] font-extrabold border flex items-center gap-1 ${
-                    manualStarredOnly
-                      ? 'bg-amber-500 text-white border-amber-500'
-                      : 'bg-white text-amber-800 border-amber-200'
-                  }`}
-                >
-                  <Star className={`w-3 h-3 ${manualStarredOnly ? 'fill-white' : 'fill-amber-400 text-amber-500'}`} />
-                  ★ IMP Only
-                </button>
-                {(['ALL', 'easy', 'medium', 'hard'] as const).map((df) => (
-                  <button
-                    key={df}
-                    type="button"
-                    onClick={() => {
-                      hapticTap();
-                      setManualDiffFilter(df);
-                    }}
-                    className={`btn-bouncy shrink-0 px-2.5 py-1 rounded-full text-[10.5px] font-bold border capitalize ${
-                      manualDiffFilter === df
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-white text-slate-600 border-slate-200'
-                    }`}
-                  >
-                    {df === 'ALL' ? 'All Levels' : df}
-                  </button>
-                ))}
-              </div>
-
-              {/* Question Type Pills */}
-              <div className="flex gap-1.5 overflow-x-auto pb-0.5">
-                <button
-                  type="button"
-                  onClick={() => setManualTypeFilter('ALL')}
                   className={`btn-bouncy shrink-0 px-2.5 py-1 rounded-full text-[10.5px] font-extrabold border ${
-                    manualTypeFilter === 'ALL'
-                      ? 'bg-slate-900 text-white border-slate-900'
-                      : 'bg-white text-slate-600 border-slate-200'
+                    manualTypeFilter === "ALL"
+                      ? "bg-slate-900 text-white border-slate-900 shadow-sm"
+                      : "glass-pill text-slate-700 border-white/80"
                   }`}
                 >
                   All ({selectedPool.length})
@@ -1739,19 +1634,234 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                   <button
                     key={tm.type}
                     type="button"
-                    onClick={() => setManualTypeFilter(tm.type)}
-                    className={`btn-bouncy shrink-0 px-2.5 py-1 rounded-full text-[10.5px] font-bold border ${
+                    onClick={() => {
+                      hapticTap();
+                      setManualTypeFilter(tm.type);
+                    }}
+                    className={`btn-bouncy shrink-0 px-2.5 py-1 rounded-full text-[10.5px] font-extrabold border ${
                       manualTypeFilter === tm.type
-                        ? 'bg-sky-500 text-white border-sky-500'
-                        : 'bg-white text-slate-600 border-slate-200'
+                        ? "bg-sky-500 text-white border-sky-500 shadow-sm"
+                        : "glass-pill text-slate-700 border-white/80"
                     }`}
                   >
                     {tm.label} ({availableByType[tm.type]})
                   </button>
                 ))}
               </div>
-            </div>
 
+              {/* Collapsible Filters & Smart Tools Drawer */}
+              {showPickerFilters && (
+                <div className="glass-card rounded-2xl p-2.5 space-y-2.5 animate-screen-in">
+                  {/* Smart Actions */}
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={handleManualAutoFillRemaining}
+                      className="btn-bouncy px-2.5 py-1.5 rounded-full bg-slate-900 text-white text-[10.5px] font-extrabold flex items-center gap-1"
+                    >
+                      <Sparkles className="w-3 h-3 text-emerald-400" />
+                      Auto-Fill Remaining
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={pickedIds.length === 0}
+                      onClick={handleManualBalanceMarks}
+                      className="btn-bouncy px-2.5 py-1.5 rounded-full glass-nav-pill text-sky-800 text-[10.5px] font-extrabold disabled:opacity-40 flex items-center gap-1"
+                    >
+                      <Scale className="w-3 h-3 text-sky-600" />
+                      Balance Marks
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hapticTap();
+                        setWholeMarksOnly(!wholeMarksOnly);
+                      }}
+                      className={`px-2.5 py-1.5 rounded-full text-[10.5px] font-extrabold border ${
+                        wholeMarksOnly
+                          ? "bg-emerald-500/15 border-emerald-300 text-emerald-800"
+                          : "bg-white/70 border-slate-200 text-slate-600"
+                      }`}
+                    >
+                      {wholeMarksOnly ? "Whole Marks" : "Allow 0.5m"}
+                    </button>
+
+                    {pickedIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          hapticTap();
+                          setPickedIds([]);
+                          setMarksByBankId({});
+                        }}
+                        className="ml-auto px-2.5 py-1.5 rounded-full bg-rose-500/15 border border-rose-200 text-rose-700 text-[10.5px] font-extrabold"
+                      >
+                        Clear All
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Bulk Marks by Picked Type */}
+                  {manualPickedByType.length > 0 && (
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                      {manualPickedByType.map(([type, items]) => {
+                        const currM =
+                          marksByBankId[items[0].id] ?? (Number(items[0].question.marks) || 1);
+                        return (
+                          <div
+                            key={type}
+                            className="shrink-0 flex items-center gap-1 px-2 py-1 rounded-full glass-nav-pill text-[10px] font-extrabold text-slate-700"
+                          >
+                            <span className="uppercase">{type}</span>
+                            <span className="text-slate-400">({items.length})</span>
+                            <button
+                              type="button"
+                              onClick={() => setBulkMarksForManualType(type, -1)}
+                              className="w-4 h-4 rounded-full bg-white border border-slate-200 flex items-center justify-center"
+                            >
+                              <Minus className="w-2.5 h-2.5" />
+                            </button>
+                            <span className="text-emerald-700 min-w-[20px] text-center">
+                              {formatMarksValue(currM)}m
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setBulkMarksForManualType(type, 1)}
+                              className="w-4 h-4 rounded-full bg-white border border-slate-200 flex items-center justify-center"
+                            >
+                              <Plus className="w-2.5 h-2.5" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Chapter Filter Pills */}
+                  {selectedChapters.length > 1 && (
+                    <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setManualChapterFilter("ALL")}
+                        className={`btn-bouncy shrink-0 px-2.5 py-1 rounded-full text-[10.5px] font-extrabold border ${
+                          manualChapterFilter === "ALL"
+                            ? "bg-emerald-600 text-white border-emerald-600"
+                            : "bg-white/80 text-slate-600 border-slate-200"
+                        }`}
+                      >
+                        All {selectedChapters.length} Ch
+                      </button>
+                      {selectedChapters.map((ch) => (
+                        <button
+                          key={ch.key}
+                          type="button"
+                          onClick={() => setManualChapterFilter(ch.chapter)}
+                          className={`btn-bouncy shrink-0 px-2.5 py-1 rounded-full text-[10.5px] font-bold border max-w-[160px] truncate ${
+                            manualChapterFilter === ch.chapter
+                              ? "bg-emerald-600 text-white border-emerald-600"
+                              : "bg-white/80 text-slate-600 border-slate-200"
+                          }`}
+                        >
+                          {ch.chapter} ({ch.totalQuestions})
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Live Chapter Weightage & Difficulty Mix Meter (v8.1) */}
+                  {pickedIds.length > 0 && (() => {
+                    const pickedEntries = selectedPool.filter((e) => pickedIds.includes(e.id));
+                    const chMarksMap = new Map<string, number>();
+                    let easyC = 0;
+                    let medC = 0;
+                    let hardC = 0;
+                    pickedEntries.forEach((e) => {
+                      const m = marksByBankId[e.id] ?? (Number(e.question.marks) || 1);
+                      const ch = e.chapter || 'General';
+                      chMarksMap.set(ch, Number(((chMarksMap.get(ch) || 0) + m).toFixed(2)));
+                      if (e.difficulty === 'easy') easyC += 1;
+                      else if (e.difficulty === 'medium') medC += 1;
+                      else if (e.difficulty === 'hard') hardC += 1;
+                    });
+                    const chList = Array.from(chMarksMap.entries());
+                    const totalM = Math.max(0.1, liveManualTotalMarks);
+                    const colors = ['bg-emerald-500', 'bg-sky-500', 'bg-pink-500', 'bg-amber-500', 'bg-indigo-500'];
+                    const taggedDiff = easyC + medC + hardC;
+                    return (
+                      <div className="rounded-xl bg-white/75 border border-white p-2 space-y-1.5">
+                        <div className="flex items-center justify-between text-[10px] font-extrabold text-slate-600">
+                          <span>Chapter Weightage</span>
+                          {taggedDiff > 0 && (
+                            <span className="text-[9.5px] font-bold text-slate-500">
+                              E {Math.round((easyC / taggedDiff) * 100)}% • M {Math.round((medC / taggedDiff) * 100)}% • H {Math.round((hardC / taggedDiff) * 100)}%
+                            </span>
+                          )}
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-slate-200/80 overflow-hidden flex">
+                          {chList.map(([chName, m], idx) => (
+                            <div
+                              key={chName}
+                              className={`h-full ${colors[idx % colors.length]}`}
+                              style={{ width: `${Math.max(4, Math.round((m / totalM) * 100))}%` }}
+                            />
+                          ))}
+                        </div>
+                        <div className="flex items-center gap-1 overflow-x-auto">
+                          {chList.map(([chName, m], idx) => (
+                            <span
+                              key={chName}
+                              className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-slate-200/80 text-[9.5px] font-extrabold text-slate-700 max-w-[140px] truncate"
+                            >
+                              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${colors[idx % colors.length]}`} />
+                              <span className="truncate">{chName}</span>
+                              <span className="text-emerald-700 shrink-0">{formatMarksValue(m)}m</span>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Star & Difficulty Filter Pills */}
+                  <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hapticTap();
+                        setManualStarredOnly(!manualStarredOnly);
+                      }}
+                      className={`btn-bouncy shrink-0 px-2.5 py-1 rounded-full text-[10.5px] font-extrabold border flex items-center gap-1 ${
+                        manualStarredOnly
+                          ? "bg-amber-500 text-white border-amber-500"
+                          : "bg-white/80 text-amber-800 border-amber-200"
+                      }`}
+                    >
+                      <Star className={`w-3 h-3 ${manualStarredOnly ? "fill-white" : "fill-amber-400 text-amber-500"}`} />
+                      IMP Only
+                    </button>
+                    {(["ALL", "easy", "medium", "hard"] as const).map((df) => (
+                      <button
+                        key={df}
+                        type="button"
+                        onClick={() => {
+                          hapticTap();
+                          setManualDiffFilter(df);
+                        }}
+                        className={`btn-bouncy shrink-0 px-2.5 py-1 rounded-full text-[10.5px] font-bold border capitalize ${
+                          manualDiffFilter === df
+                            ? "bg-slate-900 text-white border-slate-900"
+                            : "bg-white/80 text-slate-600 border-slate-200"
+                        }`}
+                      >
+                        {df === "ALL" ? "All Levels" : df}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
             {/* Scrollable Question Cards */}
             <div className="p-3.5 space-y-2 overflow-y-auto flex-1">
               {manualFilteredPool.length === 0 ? (
@@ -1759,7 +1869,7 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                   No questions match your filter.
                 </div>
               ) : (
-                manualFilteredPool.map((entry) => {
+                manualFilteredPool.map((entry, idx) => {
                   const checked = pickedIds.includes(entry.id);
                   const activeMark = marksByBankId[entry.id] ?? (Number(entry.question.marks) || 1);
                   const hasVisual = Boolean(
@@ -1788,6 +1898,15 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-1.5 flex-wrap mb-1">
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[9.5px] font-extrabold ${
+                                entry.question.bookQNo
+                                  ? "bg-indigo-600 text-white"
+                                  : "bg-slate-200 text-slate-700"
+                              }`}
+                            >
+                              {entry.question.bookQNo || `#${idx + 1}`}
+                            </span>
                             <span className="px-1.5 py-0.5 rounded bg-slate-900 text-white text-[9.5px] font-extrabold uppercase">
                               {entry.question.type}
                             </span>
@@ -1846,9 +1965,60 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                               </button>
                             )}
                           </div>
-                          <p className="text-xs font-semibold text-slate-800 line-clamp-2 leading-snug">
-                            {entry.question.text || '(No text)'}
-                          </p>
+                          {(() => {
+                            const isExp = expandedCardIds.includes(entry.id);
+                            const qRaw = entry.question as unknown as Record<string, unknown>;
+                            const opts = Array.isArray(qRaw.options) ? (qRaw.options as string[]) : [];
+                            const ans = typeof qRaw.answer === "string" ? qRaw.answer : "";
+                            const hasDetails = opts.length > 0 || Boolean(ans) || (entry.question.text || "").length > 90;
+                            return (
+                              <div className="space-y-1.5">
+                                <div className="flex items-start justify-between gap-2">
+                                  <p
+                                    className={`text-[13px] font-semibold text-slate-900 leading-snug ${
+                                      isExp ? "" : "line-clamp-3"
+                                    }`}
+                                  >
+                                    {entry.question.text || "(No text)"}
+                                  </p>
+                                  {hasDetails && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        toggleCardExpand(entry.id);
+                                      }}
+                                      aria-label={isExp ? "Collapse preview" : "Expand preview"}
+                                      className="btn-bouncy shrink-0 w-6 h-6 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center mt-0.5"
+                                    >
+                                      {isExp ? (
+                                        <ChevronUp className="w-3.5 h-3.5" />
+                                      ) : (
+                                        <ChevronDown className="w-3.5 h-3.5" />
+                                      )}
+                                    </button>
+                                  )}
+                                </div>
+                                {isExp && opts.length > 0 && (
+                                  <div className="grid grid-cols-2 gap-1 pt-0.5">
+                                    {opts.map((opt, idx) => (
+                                      <div
+                                        key={idx}
+                                        className="text-[11px] font-medium text-slate-700 bg-white/80 border border-slate-200/70 rounded-lg px-2 py-1"
+                                      >
+                                        ({String.fromCharCode(97 + idx)}) {String(opt)}
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                                {isExp && ans && (
+                                  <div className="text-[11px] font-bold text-emerald-800 bg-emerald-50/90 border border-emerald-200/80 rounded-lg px-2 py-1">
+                                    Ans: {ans}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </div>
                       </div>
 

@@ -88,7 +88,9 @@ export function buildChapterDigitizePrompt(
     includeAnswers
       ? `5. Include a concise, accurate "answer" field for every question so the teacher's Answer Key works automatically.`
       : `5. Leave "answer" as an empty string "" unless explicitly printed in the photo.`,
-    `6. Assign sensible default "marks" (1 for MCQ/Fill/TF, 2-3 for Short, 4-5 for Long, or total pairs for Match).`,
+    `6. BOOK QUESTION NUMBERS: Always capture the exact printed textbook question/exercise number in "bookQNo" (e.g. "Q.1", "Q.4", "Ex 4.2 Q.3", "B.2") and keep "text" clean without repeating that number at the start.`,
+    `7. BOOK QUESTION NUMBERS: Capture the exact printed textbook question/exercise number in "bookQNo" (e.g. "Q.1", "Q.4", "Ex 4.2 Q.3") and keep "text" clean without repeating that prefix.`,
+    `8. Assign sensible default "marks" (1 for MCQ/Fill/TF, 2-3 for Short, 4-5 for Long, or total pairs for Match).`,
     `7. Return ONLY raw valid JSON (no markdown fences, no commentary outside JSON).`,
     options.extraNotes?.trim() ? `8. Teacher Note: ${options.extraNotes.trim()}` : '',
     ``,
@@ -101,17 +103,13 @@ export function buildChapterDigitizePrompt(
     `      "wordBank": ["optional", "help", "words"],`,
     `      "questions": [`,
     `        {`,
+    `          "bookQNo": "Q.1",`,
     `          "type": "mcq | fill | tf | match | short | long | assertion | passage",`,
     `          "text": "Exact question text from the textbook",`,
     `          "marks": 1,`,
     `          "options": ["Option A", "Option B", "Option C", "Option D"],`,
     `          "matchPairs": [{"left": "Item 1", "right": "Match 1"}],`,
     `          "subParts": ["Sub-part 1", "Sub-part 2"],
-              "subPartColumns": 2,
-              "proofGiven": "",
-              "proofToProve": "",
-              "solutionSteps": [{"step": "Formula / Step 1", "marks": "0.5"}, {"step": "Final Answer", "marks": "0.5"}],
-              "svgCode": "",
           "subPartColumns": 2,
           "proofGiven": "",
           "proofToProve": "",
@@ -153,10 +151,34 @@ function normalizeQuestion(raw: any, idx: number): QuestionItem {
       ? 5
       : 2;
 
+  let rawText = String(raw?.text || raw?.question || '').trim();
+  let bookQNo = String(
+    raw?.bookQNo || raw?.qNo || raw?.questionNo || raw?.qNumber || raw?.bookNumber || ''
+  ).trim();
+  if (!bookQNo && rawText) {
+    const exMatch = rawText.match(/^(Ex\.?\s*\d+(?:\.\d+)?\s*Q\.?\s*\d+[a-z]?)[.):\-]?\s+/i);
+    const qMatch = rawText.match(/^(?:Q\.?|प्र\.?)\s*(\d+(?:\.[a-z0-9]+)?)[.):\-]?\s+/i);
+    const numMatch = rawText.match(/^(\d{1,3})[.)]\s+/);
+    if (exMatch) {
+      bookQNo = exMatch[1].replace(/\s+/g, ' ').trim();
+      rawText = rawText.slice(exMatch[0].length).trim();
+    } else if (qMatch) {
+      bookQNo = 'Q.' + qMatch[1];
+      rawText = rawText.slice(qMatch[0].length).trim();
+    } else if (numMatch) {
+      bookQNo = 'Q.' + numMatch[1];
+      rawText = rawText.slice(numMatch[0].length).trim();
+    }
+  }
+  if (!bookQNo) {
+    bookQNo = 'Q.' + (idx + 1);
+  }
+
   const q: QuestionItem = {
     id: `q-rev-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+    bookQNo,
     type,
-    text: String(raw?.text || raw?.question || '').trim(),
+    text: rawText,
     marks: Number(raw?.marks) > 0 ? Number(raw.marks) : defaultMarks,
     answer: raw?.answer ? String(raw.answer) : '',
   };
@@ -1204,6 +1226,7 @@ export function buildMultiChapterDigitizePrompt(
     `          "wordBank": ["optional", "help", "words"],`,
     `          "questions": [`,
     `            {`,
+    `              "bookQNo": "Q.1",`,
     `              "type": "mcq | fill | tf | match | short | long | assertion | passage",`,
     `              "text": "Exact question text from the textbook",`,
     `              "marks": 1,`,
@@ -1419,4 +1442,27 @@ export function mergeDuplicateGroupInBank(
     });
 
   return saveQuestionBankAll(next);
+}
+
+export function autoTagMissingBookQNos(
+  bank: BankQuestion[],
+  filter?: { className?: string; subject?: string; chapter?: string }
+): { updated: BankQuestion[]; taggedCount: number } {
+  const counters = new Map<string, number>();
+  let taggedCount = 0;
+  const updated = bank.map((entry) => {
+    if (filter?.className && entry.className !== filter.className) return entry;
+    if (filter?.subject && entry.subject !== filter.subject) return entry;
+    if (filter?.chapter && (entry.chapter || "General / Unsorted") !== filter.chapter) return entry;
+    const groupKey = `${entry.className}||${entry.subject}||${entry.chapter || ""}||${entry.question.type}`;
+    const nextNum = (counters.get(groupKey) || 0) + 1;
+    counters.set(groupKey, nextNum);
+    if (entry.question.bookQNo && entry.question.bookQNo.trim()) return entry;
+    taggedCount += 1;
+    return {
+      ...entry,
+      question: { ...entry.question, bookQNo: `Q.${nextNum}` },
+    };
+  });
+  return { updated, taggedCount };
 }

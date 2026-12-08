@@ -203,6 +203,7 @@ export interface QuestionItem {
   worksheetSvg?: string;
   id: string;
   bankId?: string;
+  bookQNo?: string;
   type: QuestionType;
   text: string;
   marks: number;

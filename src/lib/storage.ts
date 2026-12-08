@@ -324,10 +324,16 @@ export async function triggerPrintPDF(jobName: string, landscape = false): Promi
 
 export function calculateSectionMarks(sec: QuestionSection): number {
   const marksList = sec.questions.map((q) => Number(q.marks) || 0);
-  if (sec.attemptAny && sec.attemptAny > 0 && sec.attemptAny < marksList.length) {
+  const limit =
+    sec.attemptAny && sec.attemptAny > 0
+      ? sec.attemptAny
+      : sec.attemptCount && sec.attemptCount > 0
+      ? sec.attemptCount
+      : 0;
+  if (limit > 0 && limit < marksList.length) {
     return [...marksList]
       .sort((a, b) => b - a)
-      .slice(0, sec.attemptAny)
+      .slice(0, limit)
       .reduce((s, m) => s + m, 0);
   }
   return marksList.reduce((s, m) => s + m, 0);
@@ -336,16 +342,21 @@ export function calculateSectionMarks(sec: QuestionSection): number {
 export function calculatePaperMarks(paper: ExamPaper): number {
   let total = 0;
   for (const sec of paper.sections) {
+    const limit =
+      sec.attemptAny && sec.attemptAny > 0
+        ? sec.attemptAny
+        : sec.attemptCount && sec.attemptCount > 0
+        ? sec.attemptCount
+        : 0;
     if (
-      sec.attemptCount &&
-      sec.attemptCount > 0 &&
-      sec.attemptCount < sec.questions.length &&
+      limit > 0 &&
+      limit < sec.questions.length &&
       sec.questions.length > 0
     ) {
       const sortedMarks = sec.questions
         .map((q) => Number(q.marks) || 0)
         .sort((a, b) => b - a);
-      for (let i = 0; i < sec.attemptCount; i++) {
+      for (let i = 0; i < limit; i++) {
         total += sortedMarks[i] || 0;
       }
     } else {

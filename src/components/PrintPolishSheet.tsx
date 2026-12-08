@@ -48,6 +48,7 @@ interface PrintPolishSheetProps {
   onAutoFillHelpBoxes: () => void;
   onShuffleAllMatches: () => void;
   onSetSectionMarks: (sectionId: string, marks: number) => void;
+  onUpdateSection?: (sectionId: string, patch: Partial<QuestionSection>) => void;
   onOpenMultiSet?: () => void;
   onOpenPrintables?: () => void;
   onQuickSharePaper?: () => void;
@@ -80,6 +81,7 @@ export const PrintPolishSheet: React.FC<PrintPolishSheetProps> = ({
   onAutoFillHelpBoxes,
   onShuffleAllMatches,
   onSetSectionMarks,
+  onUpdateSection,
 }) => {
   const [tab, setTab] = useState<DesignTab>('presets');
 
@@ -656,35 +658,167 @@ export const PrintPolishSheet: React.FC<PrintPolishSheetProps> = ({
             </div>
 
             {sections.length > 0 && (
-              <div className="glass-card rounded-2xl p-3 space-y-2">
-                <div className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider">
-                  Quick Marks Per Question
+              <div className="glass-card rounded-2xl p-3 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider">
+                    Section Marks, Attempt Any &amp; Rules
+                  </div>
+                  <span className="text-[10px] font-bold text-slate-400">
+                    {sections.length} Sections
+                  </span>
                 </div>
-                <div className="space-y-1.5">
+                <div className="space-y-2.5">
                   {sections.map((sec) => {
-                    const currentM = sec.questions[0]?.marks ?? 1;
+                    const qCount = sec.questions.length;
+                    const currentM = Number(sec.questions[0]?.marks ?? 1);
+                    const attemptLim =
+                      sec.attemptAny && sec.attemptAny > 0 && sec.attemptAny < qCount
+                        ? sec.attemptAny
+                        : sec.attemptCount && sec.attemptCount > 0 && sec.attemptCount < qCount
+                        ? sec.attemptCount
+                        : 0;
+                    const effectiveQ = attemptLim > 0 ? attemptLim : qCount;
+                    const secTotal = Number((effectiveQ * currentM).toFixed(2));
+
                     return (
-                      <div key={sec.id} className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-bold text-slate-700 truncate flex-1">{sec.title}</span>
-                        <div className="flex items-center gap-1 shrink-0">
-                          {[0.5, 1, 2, 3, 5].map((m) => (
+                      <div
+                        key={sec.id}
+                        className="rounded-xl bg-white/75 border border-white p-2.5 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold text-slate-900 truncate">
+                            {sec.title}
+                          </span>
+                          <span className="shrink-0 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-800 text-[10px] font-extrabold">
+                            {effectiveQ} × {formatMarksValue(currentM)} = {formatMarksValue(secTotal)}m
+                          </span>
+                        </div>
+
+                        {/* Custom Marks Stepper + Direct Input */}
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10.5px] font-bold text-slate-500">
+                            Marks / Q
+                          </span>
+                          <div className="flex items-center gap-1">
                             <button
-                              key={m}
                               type="button"
                               onClick={() => {
                                 hapticTap();
-                                onSetSectionMarks(sec.id, m);
+                                const next = Math.max(0.25, Number((currentM - 0.5).toFixed(2)));
+                                onSetSectionMarks(sec.id, next);
                               }}
-                              className={`px-2 py-1 rounded-lg text-[10.5px] font-extrabold border ${
-                                currentM === m
-                                  ? 'bg-slate-900 text-white border-slate-900'
-                                  : 'bg-white/70 text-slate-600 border-white'
-                              }`}
+                              className="w-6 h-6 rounded-lg bg-white border border-slate-200 text-slate-800 text-xs font-extrabold flex items-center justify-center"
                             >
-                              {formatMarksValue(m)}m
+                              -
                             </button>
-                          ))}
+                            <input
+                              type="number"
+                              min={0.25}
+                              max={50}
+                              step={0.5}
+                              value={currentM}
+                              onChange={(e) => {
+                                const val = parseFloat(e.target.value);
+                                if (Number.isFinite(val) && val > 0) {
+                                  onSetSectionMarks(sec.id, val);
+                                }
+                              }}
+                              className="w-14 text-center rounded-lg bg-white border border-slate-200 py-0.5 text-xs font-extrabold text-slate-900"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                hapticTap();
+                                const next = Math.min(50, Number((currentM + 0.5).toFixed(2)));
+                                onSetSectionMarks(sec.id, next);
+                              }}
+                              className="w-6 h-6 rounded-lg bg-white border border-slate-200 text-slate-800 text-xs font-extrabold flex items-center justify-center"
+                            >
+                              +
+                            </button>
+                          </div>
                         </div>
+
+                        {/* Attempt Any X of Y */}
+                        {onUpdateSection && qCount > 1 && (
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10.5px] font-bold text-slate-500">
+                              Attempt Any (of {qCount})
+                            </span>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  hapticTap();
+                                  const next =
+                                    attemptLim === 0
+                                      ? qCount - 1
+                                      : attemptLim > 1
+                                      ? attemptLim - 1
+                                      : 1;
+                                  onUpdateSection(sec.id, {
+                                    attemptAny: next,
+                                    attemptCount: next,
+                                  });
+                                }}
+                                className="w-6 h-6 rounded-lg bg-white border border-slate-200 text-slate-800 text-xs font-extrabold flex items-center justify-center"
+                              >
+                                -
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  hapticTap();
+                                  onUpdateSection(sec.id, {
+                                    attemptAny: undefined,
+                                    attemptCount: undefined,
+                                  });
+                                }}
+                                className={`px-2 py-0.5 rounded-lg text-[10.5px] font-extrabold border min-w-[64px] text-center ${
+                                  attemptLim > 0
+                                    ? 'bg-sky-600 text-white border-sky-600'
+                                    : 'bg-slate-100 text-slate-700 border-slate-200'
+                                }`}
+                              >
+                                {attemptLim > 0 ? `Any ${attemptLim}` : `All (${qCount})`}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  hapticTap();
+                                  if (attemptLim === 0 || attemptLim >= qCount - 1) {
+                                    onUpdateSection(sec.id, {
+                                      attemptAny: undefined,
+                                      attemptCount: undefined,
+                                    });
+                                  } else {
+                                    const next = attemptLim + 1;
+                                    onUpdateSection(sec.id, {
+                                      attemptAny: next,
+                                      attemptCount: next,
+                                    });
+                                  }
+                                }}
+                                className="w-6 h-6 rounded-lg bg-white border border-slate-200 text-slate-800 text-xs font-extrabold flex items-center justify-center"
+                              >
+                                +
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Custom Section Instruction */}
+                        {onUpdateSection && (
+                          <input
+                            type="text"
+                            value={sec.instruction || ''}
+                            onChange={(e) =>
+                              onUpdateSection(sec.id, { instruction: e.target.value })
+                            }
+                            placeholder="Optional section instruction (e.g. Answer in 30-40 words)..."
+                            className="w-full rounded-lg bg-white/90 border border-slate-200/80 px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+                          />
+                        )}
                       </div>
                     );
                   })}
