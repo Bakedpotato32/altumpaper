@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { JsonErrorCard } from './JsonErrorCard';
+import { JsonDiagnostic } from '../lib/jsonHealer';
 import {
   AlertCircle,
   ClipboardPaste,
@@ -36,6 +38,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
   const [rawText, setRawText] = useState('');
   const [importMode, setImportMode] = useState<'replace' | 'merge'>('replace');
   const [error, setError] = useState<string | null>(null);
+  const [diagnostic, setDiagnostic] = useState<JsonDiagnostic | undefined>(undefined);
 
   if (!isOpen) return null;
 
@@ -52,9 +55,11 @@ export const ImportModal: React.FC<ImportModalProps> = ({
 
   const handleBuildPaper = () => {
     setError(null);
+    setDiagnostic(undefined);
     const result = parseAIResponseToPaper(rawText, meta, layout);
     if (result.error || !result.paper) {
       setError(result.error || 'Invalid JSON format.');
+      setDiagnostic(result.diagnostic);
       return;
     }
 
@@ -164,12 +169,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
           className="glass-input w-full flex-1 min-h-[190px] rounded-2xl p-3 text-xs font-mono text-slate-700 resize-none"
         />
 
-        {error && (
-          <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>{error}</span>
-          </div>
-        )}
+        {error && <JsonErrorCard error={error} diagnostic={diagnostic} onToast={onToast} />}
 
         <button
           type="button"

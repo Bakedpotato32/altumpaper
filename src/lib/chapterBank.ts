@@ -1,3 +1,4 @@
+import { healAndParseJson, JsonDiagnostic } from './jsonHealer';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { buildFillWordBankFromSection, shuffleMatchColumnB } from './paperHelpers';
 import { INSTRUCTION_PRESETS } from './presets';
@@ -269,37 +270,13 @@ function normalizeQuestion(raw: any, idx: number): QuestionItem {
 }
 
 function tryParseJsonLoose(rawInput: string): any {
-  let cleaned = rawInput
-    .trim()
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/i, '')
-    .replace(/[\u201C\u201D]/g, '"')
-    .replace(/,\s*([}\]])/g, '$1');
-
-  const firstBrace = cleaned.indexOf('{');
-  const firstBracket = cleaned.indexOf('[');
-  let start = -1;
-  let end = -1;
-
-  if (firstBracket !== -1 && (firstBrace === -1 || firstBracket < firstBrace)) {
-    start = firstBracket;
-    end = cleaned.lastIndexOf(']');
-  } else if (firstBrace !== -1) {
-    start = firstBrace;
-    end = cleaned.lastIndexOf('}');
+  const res = healAndParseJson(rawInput);
+  if (!res.ok) {
+    const err: any = new Error(res.error || 'Invalid JSON');
+    err.diagnostic = res.diagnostic;
+    throw err;
   }
-
-  if (start !== -1 && end > start) {
-    cleaned = cleaned.slice(start, end + 1);
-  }
-
-  try {
-    return JSON.parse(cleaned);
-  } catch {
-    // Auto-escape single LaTeX backslashes like \frac, \sqrt, \times
-    const repaired = cleaned.replace(/\\(?!["\\/bfnrtu])/g, '\\\\');
-    return JSON.parse(repaired);
-  }
+  return res.data;
 }
 
 export function parseChapterJsonToReviewPaper(
@@ -1257,17 +1234,21 @@ export function parseMultiChapterJsonToReviewPapers(
   baseCtx: ChapterReviewContext,
   baseMeta: PaperMeta,
   baseLayout: LayoutSettings
-): { papers?: ExamPaper[]; totalQuestions?: number; chapterCount?: number; error?: string } {
-  if (!rawInput.trim()) {
-    return { error: 'Paste the JSON output from your AI app first.' };
+): {
+  papers?: ExamPaper[];
+  totalQuestions?: number;
+  chapterCount?: number;
+  error?: string;
+  diagnostic?: JsonDiagnostic;
+} {
+  const healed = healAndParseJson(rawInput);
+  if (!healed.ok) {
+    return {
+      error: healed.error || 'Invalid JSON.',
+      diagnostic: healed.diagnostic,
+    };
   }
-
-  let parsed: any;
-  try {
-    parsed = tryParseJsonLoose(rawInput);
-  } catch (err: any) {
-    return { error: `Invalid JSON: ${err?.message || 'Check that you copied the full JSON.'}` };
-  }
+  const parsed: any = healed.data;
 
   // Multi-chapter format: { chapters: [{ chapter, sections | questions }] }
   if (Array.isArray(parsed?.chapters) && parsed.chapters.length > 0) {

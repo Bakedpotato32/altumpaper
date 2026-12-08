@@ -1,3 +1,4 @@
+import { healAndParseJson, JsonDiagnostic } from './jsonHealer';
 import { calculatePaperMarks } from './storage';
 import {
   DataTable,
@@ -185,26 +186,18 @@ export function parseAIResponseToPaper(
 ): {
   paper?: ExamPaper;
   error?: string;
+  diagnostic?: JsonDiagnostic;
+  repairedNote?: string;
   stats?: { sections: number; questions: number; totalMarks: number };
 } {
-  if (!rawInput || !rawInput.trim()) {
-    return { error: 'Paste the JSON response from Gemini, ChatGPT, or Claude first.' };
+  const healed = healAndParseJson(rawInput);
+  if (!healed.ok) {
+    return {
+      error: healed.error || 'Could not read JSON.',
+      diagnostic: healed.diagnostic,
+    };
   }
-
-  const cleaned = sanitizeRawJSON(rawInput);
-  let parsed: any;
-
-  try {
-    parsed = JSON.parse(cleaned);
-  } catch {
-    try {
-      parsed = JSON.parse(repairLatexBackslashes(cleaned));
-    } catch (err: any) {
-      return {
-        error: `Could not read JSON (${err?.message || 'syntax error'}). Make sure you copied the complete JSON block from the AI.`,
-      };
-    }
-  }
+  const parsed: any = healed.data;
 
   let rawSections: any[] = [];
   if (Array.isArray(parsed?.sections)) {

@@ -1,5 +1,7 @@
 import { SubjectPicker } from './SubjectPicker';
 import React, { useEffect, useMemo, useState } from 'react';
+import { JsonErrorCard } from './JsonErrorCard';
+import { JsonDiagnostic } from '../lib/jsonHealer';
 import {
   ArrowLeft,
   ArrowRight,
@@ -82,6 +84,7 @@ export const DigitizeChapterModal: React.FC<DigitizeChapterModalProps> = ({
 
   const [rawJson, setRawJson] = useState('');
   const [parseError, setParseError] = useState<string | null>(null);
+  const [parseDiagnostic, setParseDiagnostic] = useState<JsonDiagnostic | undefined>(undefined);
 
   useEffect(() => {
     if (isOpen) {
@@ -157,10 +160,12 @@ export const DigitizeChapterModal: React.FC<DigitizeChapterModalProps> = ({
     const res = parseMultiChapterJsonToReviewPapers(rawJson, ctx, defaultMeta, defaultLayout);
     if (res.error || !res.papers || res.papers.length === 0) {
       setParseError(res.error || 'Could not parse JSON.');
+      setParseDiagnostic(res.diagnostic);
       return;
     }
     hapticSuccess();
     setParseError(null);
+    setParseDiagnostic(undefined);
     setRawJson('');
     setStep(1);
 
@@ -462,11 +467,7 @@ export const DigitizeChapterModal: React.FC<DigitizeChapterModalProps> = ({
                 className="glass-input w-full rounded-2xl p-3 text-xs font-mono leading-relaxed"
               />
 
-              {parseError && (
-                <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700">
-                  {parseError}
-                </div>
-              )}
+              {parseError && <JsonErrorCard error={parseError} diagnostic={parseDiagnostic} onToast={onToast} />}
             </div>
           )}
         </div>
