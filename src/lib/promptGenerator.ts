@@ -78,7 +78,11 @@ STRICT FORMATTING RULES:
    - For SQL, HTML, Python, or Calc formula snippets: add "codeBlock": "SELECT * FROM Students;".
    - For Primary Missing-Number / Counting Grids: add "numberGrid": { "items": ["11", "", "13", "", "15"], "cols": 5 } (use "" for empty boxes students fill in).
    - Textbook Question Number: Always include "bookQNo" (e.g. "Q.1", "Q.4", "Ex 4.2 Q.3") matching the exact printed number in the textbook, and do NOT repeat that number prefix inside "text".
-5. OUTPUT ONLY RAW VALID JSON. Do NOT include any explanation, greeting, or text before or after the JSON block.
+5. STRICT JSON HYGIENE (ZERO SYNTAX ERRORS):
+   - Output ONLY raw valid JSON (no markdown code fences, no greeting, no comments, no trailing commas).
+   - NEVER put raw double quotes (") inside "text", "options", or "answer" — always use single quotes ('...') for dialogue/speech.
+   - Do NOT repeat question numbers (1., Q.1) inside "text" or option labels ((a), (i), A.) inside "options".
+   - OMIT unused optional keys (do not include empty arrays/strings for fields that do not apply to that question).
 
 REQUIRED JSON SCHEMA:
 {
