@@ -1,3 +1,4 @@
+import { hapticTap } from './lib/haptics';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
@@ -81,6 +82,9 @@ function normalizePaper(p: ExamPaper): ExamPaper {
 export default function App() {
   const [showSplash, setShowSplash] = useState(true);
   const [activeTab, setActiveTab] = useState<Tab>('setup');
+  const [navDragPos, setNavDragPos] = useState<number | null>(null);
+  const navTrackRef = React.useRef<HTMLDivElement | null>(null);
+  const lastNavHapticIdx = React.useRef<number>(-1);
   const [schools, setSchools] = useState<SchoolPreset[]>(() => loadSchools());
   const [blueprints, setBlueprints] = useState<BlueprintTemplate[]>(() => loadBlueprints());
   const [customPresets, setCustomPresets] = useState<BoardPreset[]>(() => loadCustomPresets());
@@ -825,6 +829,7 @@ export default function App() {
       )}
 
       <main className="max-w-2xl mx-auto px-3 pt-1">
+        <div key={activeTab} className="animate-screen-in">
         {activeTab === 'setup' && (
           <>
             <SetupScreen
@@ -971,43 +976,121 @@ export default function App() {
             </div>
           </>
         )}
+        </div>
       </main>
 
-      {/* Floating Bottom iOS Liquid Glass Dock */}
-      <nav
-        className={`no-print fixed bottom-3 left-0 right-0 z-20 px-4 pointer-events-none transition-all duration-300 ${
-          anyModalOpen ? 'translate-y-24 opacity-0' : 'translate-y-0 opacity-100'
-        }`}
-      >
-        <div className="max-w-sm mx-auto glass-pill rounded-full p-1.5 grid grid-cols-4 gap-1 pointer-events-auto shadow-xl shadow-slate-900/10">
-          {(
-            [
-              { id: 'setup', label: 'Home', icon: Sliders },
-              { id: 'bank', label: 'Bank', icon: BookOpen },
-              { id: 'studio', label: 'Studio', icon: FileText },
-              { id: 'vault', label: 'Vault', icon: FolderOpen },
-            ] as const
-          ).map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`btn-bouncy py-2.5 rounded-full text-[11px] font-extrabold flex items-center justify-center gap-1 transition-colors ${
-                  active
-                    ? 'bg-slate-900 text-white shadow-md'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <Icon className="w-4 h-4" />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+      {/* v8.0 Finger-Draggable Transparent Liquid Glass Dock */}
+      {(() => {
+        const navTabs = [
+          { id: 'setup', label: 'Home', icon: Sliders },
+          { id: 'bank', label: 'Bank', icon: BookOpen },
+          { id: 'studio', label: 'Studio', icon: FileText },
+          { id: 'vault', label: 'Vault', icon: FolderOpen },
+        ] as const;
+        const activeIdx = Math.max(0, navTabs.findIndex((t) => t.id === activeTab));
+        const pillPos = navDragPos !== null ? navDragPos : activeIdx;
+        const highlightedIdx = Math.round(pillPos);
+
+        const computePosFromClientX = (clientX: number) => {
+          const el = navTrackRef.current;
+          if (!el) return activeIdx;
+          const rect = el.getBoundingClientRect();
+          const pad = 6;
+          const innerW = Math.max(1, rect.width - pad * 2);
+          const tabW = innerW / navTabs.length;
+          const relX = clientX - rect.left - pad - tabW / 2;
+          return Math.max(0, Math.min(navTabs.length - 1, relX / tabW));
+        };
+
+        const handleDockTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+          if (e.touches.length !== 1) return;
+          const pos = computePosFromClientX(e.touches[0].clientX);
+          lastNavHapticIdx.current = Math.round(pos);
+          setNavDragPos(pos);
+        };
+
+        const handleDockTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+          if (e.touches.length !== 1 || navDragPos === null) return;
+          const pos = computePosFromClientX(e.touches[0].clientX);
+          const nearest = Math.round(pos);
+          if (nearest !== lastNavHapticIdx.current) {
+            lastNavHapticIdx.current = nearest;
+            hapticTap();
+          }
+          setNavDragPos(pos);
+        };
+
+        const handleDockTouchEnd = () => {
+          if (navDragPos === null) return;
+          const targetIdx = Math.max(0, Math.min(navTabs.length - 1, Math.round(navDragPos)));
+          const targetTab = navTabs[targetIdx].id;
+          setNavDragPos(null);
+          if (targetTab !== activeTab) {
+            hapticTap();
+            setActiveTab(targetTab);
+          }
+        };
+
+        return (
+          <nav
+            className={`no-print fixed left-0 right-0 z-20 px-3.5 pointer-events-none transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              anyModalOpen ? 'translate-y-28 opacity-0 scale-95' : 'translate-y-0 opacity-100 scale-100'
+            }`}
+            style={{ bottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
+          >
+            <div
+              ref={navTrackRef}
+              onTouchStart={handleDockTouchStart}
+              onTouchMove={handleDockTouchMove}
+              onTouchEnd={handleDockTouchEnd}
+              onTouchCancel={() => setNavDragPos(null)}
+              className="relative max-w-[370px] mx-auto glass-dock rounded-full p-1.5 grid grid-cols-4 pointer-events-auto touch-none"
+            >
+              {/* Transparent Liquid-Glass Sliding Pill */}
+              <div
+                aria-hidden="true"
+                className="absolute top-1.5 bottom-1.5 left-1.5 rounded-full glass-nav-pill pointer-events-none"
+                style={{
+                  width: 'calc((100% - 12px) / 4)',
+                  transform: `translate3d(${pillPos * 100}%, 0, 0) scale(${navDragPos !== null ? 1.04 : 1})`,
+                  transition:
+                    navDragPos !== null
+                      ? 'transform 40ms linear'
+                      : 'transform 340ms cubic-bezier(0.22, 1.25, 0.36, 1)',
+                }}
+              />
+              {navTabs.map((tab, idx) => {
+                const Icon = tab.icon;
+                const active = highlightedIdx === idx;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      if (activeTab !== tab.id) {
+                        hapticTap();
+                        setActiveTab(tab.id);
+                      }
+                    }}
+                    className={`relative z-10 py-2.5 rounded-full text-[11.5px] font-extrabold flex items-center justify-center gap-1.5 transition-colors duration-200 ${
+                      active
+                        ? 'text-slate-950'
+                        : 'text-slate-700/80 hover:text-slate-900'
+                    }`}
+                  >
+                    <Icon
+                      className={`w-4 h-4 transition-transform duration-200 ${
+                        active ? 'scale-110 text-sky-600' : 'scale-100'
+                      }`}
+                    />
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
+        );
+      })()}
 
       {/* Modals */}
       <AboutUpdateModal
@@ -1084,15 +1167,21 @@ export default function App() {
         const dotCls = isErr ? 'bg-rose-500' : isOk ? 'bg-emerald-500' : 'bg-sky-500';
         const ringCls = isErr ? 'border-rose-200' : isOk ? 'border-emerald-200' : 'border-sky-200';
         return (
-          <div className="no-print fixed top-4 inset-x-3 z-[95] flex justify-center pointer-events-none">
+          <div
+            className="no-print fixed inset-x-3 z-[95] flex justify-center pointer-events-none"
+            style={{ top: 'max(0.75rem, env(safe-area-inset-top))' }}
+          >
             <button
               type="button"
-              onClick={() => setToast(null)}
-              className={`pointer-events-auto max-w-md px-4 py-2.5 rounded-full bg-white/95 backdrop-blur-xl text-slate-900 text-xs font-extrabold shadow-xl shadow-slate-900/15 border ${ringCls} animate-sheet-up flex items-center gap-2.5 text-left break-words leading-snug`}
+              onClick={() => {
+                hapticTap();
+                setToast(null);
+              }}
+              className={`pointer-events-auto max-w-sm px-3.5 py-2 rounded-full glass-dock text-slate-900 text-[11.5px] font-extrabold border ${ringCls} animate-toast-drop flex items-center gap-2 text-left break-words leading-snug active:scale-95 transition-transform`}
             >
-              <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${dotCls}`} />
+              <span className={`w-2 h-2 rounded-full shrink-0 ring-4 ring-white/60 ${dotCls}`} />
               <span className="flex-1">{toast}</span>
-              <span className="text-slate-400 text-sm leading-none pl-1 shrink-0">×</span>
+              <span className="text-slate-400 text-sm leading-none pl-0.5 shrink-0">×</span>
             </button>
           </div>
         );

@@ -1,3 +1,4 @@
+import { LiquidSheet } from './LiquidSheet';
 import React, { useEffect, useState } from 'react';
 import { Building2, Check, Clock, FileText, Sparkles, X } from 'lucide-react';
 import { hapticSuccess, hapticTap } from '../lib/haptics';
@@ -158,14 +159,13 @@ export const QuickHeaderSheet: React.FC<QuickHeaderSheetProps> = ({
   const juniorClass = isOnPaperWritingClass(className);
 
   return (
-    <div
-      onClick={onClose}
-      className="no-print fixed inset-0 z-[90] bg-slate-900/40 backdrop-blur-md flex items-end sm:items-center justify-center p-2 sm:p-4"
+    <LiquidSheet
+      onClose={onClose}
+      zIndexClass="z-[90]"
+      backdropClass="bg-slate-900/40"
+      maxWidthClass="max-w-lg"
+      panelClass="rounded-[30px] flex flex-col max-h-[90vh] overflow-hidden"
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="glass-sheet w-full max-w-lg rounded-[30px] flex flex-col max-h-[90vh] overflow-hidden animate-sheet-up"
-      >
         {/* Top Handle & Title */}
         <div className="p-4 pb-3 border-b border-slate-200/70 shrink-0 space-y-2">
           <div className="w-10 h-1.5 rounded-full bg-slate-300/80 mx-auto" />
@@ -434,7 +434,6 @@ export const QuickHeaderSheet: React.FC<QuickHeaderSheetProps> = ({
             <Check className="w-4 h-4 text-emerald-400" /> Apply Header Details
           </button>
         </div>
-      </div>
-    </div>
+    </LiquidSheet>
   );
 };

@@ -1,16 +1,22 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
+  BarChart3,
   CheckSquare,
+  CircleDot,
   Columns2,
+  FilePlus2,
   FileSignature,
+  FileText,
+  Frame,
   Grid2x2,
-  Hash,
   Layers,
   Minimize2,
+  PenLine,
   Shuffle,
   SlidersHorizontal,
   Sparkles,
   Stamp,
+  Tag,
   Type,
   UserSquare2,
   X,
@@ -26,6 +32,8 @@ import type {
   QuestionSection,
   TrueFalseStyle,
 } from '../lib/types';
+import { LiquidSegment } from './LiquidSegment';
+import { LiquidSheet } from './LiquidSheet';
 import { IosSwitch, SettingGroup, SettingRow } from './ui/HumanPrimitives';
 
 interface PrintPolishSheetProps {
@@ -40,7 +48,6 @@ interface PrintPolishSheetProps {
   onAutoFillHelpBoxes: () => void;
   onShuffleAllMatches: () => void;
   onSetSectionMarks: (sectionId: string, marks: number) => void;
-  // Kept optional for backward compatibility
   onOpenMultiSet?: () => void;
   onOpenPrintables?: () => void;
   onQuickSharePaper?: () => void;
@@ -52,42 +59,14 @@ interface PrintPolishSheetProps {
   onOpenAdminHub?: () => void;
 }
 
-const TF_OPTIONS: { id: TrueFalseStyle; label: string; sample: string }[] = [
-  { id: 'box', label: 'Box', sample: '☐' },
-  { id: 'tf', label: 'Short', sample: '[T/F]' },
-  { id: 'full', label: 'Full', sample: 'True/False' },
-  { id: 'none', label: 'Hide', sample: '—' },
-];
+type DesignTab = 'presets' | 'spacing' | 'rules';
 
-const PREFIX_OPTIONS: { id: QuestionPrefixStyle; label: string }[] = [
-  { id: 'auto', label: 'Auto' },
-  { id: 'Q', label: 'Q1.' },
-  { id: 'num', label: '1.' },
-  { id: 'hi', label: 'प्र. 1.' },
+const FONT_PACKS: { id: PaperFontPack; label: string; sample: string }[] = [
+  { id: 'classic', label: 'Classic', sample: 'Board Serif' },
+  { id: 'modern', label: 'Modern', sample: 'Clean Sans' },
+  { id: 'primary', label: 'Primary', sample: 'Large Clear' },
+  { id: 'devanagari', label: 'Hindi', sample: 'देवनागरी' },
 ];
-
-const MCQ_COL_OPTIONS: { id: McqColumnsMode; label: string }[] = [
-  { id: 'auto', label: 'Auto' },
-  { id: 4, label: '4-Col' },
-  { id: 2, label: '2-Col' },
-  { id: 1, label: '1-Col' },
-];
-
-const FONT_PACKS: { id: PaperFontPack; label: string }[] = [
-  { id: 'classic', label: 'Classic Board' },
-  { id: 'modern', label: 'Modern Sans' },
-  { id: 'primary', label: 'Primary (LKG–2)' },
-  { id: 'devanagari', label: 'Hindi Print' },
-];
-
-const FIT_LEVELS: { scale: number; label: string }[] = [
-  { scale: 1, label: 'Normal' },
-  { scale: 0.94, label: 'Tight' },
-  { scale: 0.88, label: 'Fit' },
-  { scale: 0.82, label: 'Max Fit' },
-];
-
-const BULK_MARKS = [0.5, 1, 2, 3, 4, 5];
 
 export const PrintPolishSheet: React.FC<PrintPolishSheetProps> = ({
   isOpen,
@@ -102,112 +81,318 @@ export const PrintPolishSheet: React.FC<PrintPolishSheetProps> = ({
   onShuffleAllMatches,
   onSetSectionMarks,
 }) => {
-  const [selectedSecId, setSelectedSecId] = useState<string>('');
-
-  useEffect(() => {
-    if (isOpen && sections.length > 0) {
-      setSelectedSecId((prev) =>
-        sections.some((s) => s.id === prev) ? prev : sections[0].id
-      );
-    }
-  }, [isOpen, sections]);
+  const [tab, setTab] = useState<DesignTab>('presets');
 
   if (!isOpen) return null;
 
+  const fitScale = typeof layout.fitScale === 'number' ? layout.fitScale : 1;
+  const fontSize = typeof layout.fontSize === 'number' ? layout.fontSize : 11;
+  const lineHeight = typeof layout.lineHeight === 'number' ? layout.lineHeight : 1.4;
+  const marginMm = typeof layout.marginMm === 'number' ? layout.marginMm : 12;
+  const colsStr = String(layout.columns === 2 ? 2 : 1) as '1' | '2';
+  const fontFamily = layout.fontFamily === 'serif' ? 'serif' : 'sans';
+  const mcqColsStr = String(layout.mcqColumns ?? 'auto') as 'auto' | '1' | '2' | '4';
   const tfStyle: TrueFalseStyle = layout.tfStyle || 'full';
-  const numberingMode: NumberingMode = layout.numberingMode || 'continuous';
-  const prefixStyle: QuestionPrefixStyle = layout.qPrefixStyle || 'auto';
-  const mcqCols: McqColumnsMode = layout.mcqColumns || 'auto';
-  const fontPack: PaperFontPack = layout.fontPack || 'classic';
-  const fitScale = layout.fitScale || 1;
-  const twoUpOn = Boolean(layout.twoUpMode);
-  const invigilatorOn = Boolean(layout.showInvigilatorBox);
-  const studentStripOn = layout.showStudentStrip ?? Boolean(layout.worksheetMode);
-  const sectionMarksOn = layout.showSectionMarks !== false;
-  const ptoOn = layout.showPtoFooter !== false;
-  const runningHeaderOn = layout.showRunningHeader !== false;
-  const footerOn = layout.showFooter !== false;
+  const qPrefix: QuestionPrefixStyle = layout.qPrefixStyle || 'auto';
+  const numMode: NumberingMode = layout.numberingMode || 'continuous';
 
-  const watermarkPresets = [
-    '',
-    'CONFIDENTIAL',
-    'PRE-BOARD',
-    schoolName ? schoolName.toUpperCase() : "WINNER'S ACADEMY",
-  ];
+  const applyPreset = (id: 'standard' | 'tight' | 'twoup' | 'primary') => {
+    hapticSuccess();
+    if (id === 'standard') {
+      onUpdateLayout({
+        fontPack: 'classic',
+        fontSize: 11,
+        lineHeight: 1.4,
+        marginMm: 12,
+        columns: 1,
+        fitScale: 1,
+        mcqColumns: 'auto',
+        twoUpMode: false,
+        worksheetMode: false,
+        showStudentStrip: true,
+        showPtoFooter: true,
+      });
+    } else if (id === 'tight') {
+      onUpdateLayout({
+        fontPack: 'modern',
+        fontSize: 9.5,
+        lineHeight: 1.25,
+        marginMm: 8,
+        columns: 2,
+        fitScale: 0.9,
+        mcqColumns: 4,
+        twoUpMode: false,
+        worksheetMode: false,
+        showStudentStrip: false,
+        showPtoFooter: false,
+      });
+    } else if (id === 'twoup') {
+      onUpdateLayout({
+        fontPack: 'modern',
+        fontSize: 10,
+        lineHeight: 1.3,
+        marginMm: 9,
+        columns: 1,
+        fitScale: 0.92,
+        mcqColumns: 2,
+        twoUpMode: true,
+        worksheetMode: false,
+      });
+    } else if (id === 'primary') {
+      onUpdateLayout({
+        fontPack: 'primary',
+        fontSize: 12.5,
+        lineHeight: 1.55,
+        marginMm: 12,
+        columns: 1,
+        fitScale: 1.05,
+        mcqColumns: 2,
+        twoUpMode: false,
+        worksheetMode: true,
+        showStudentStrip: true,
+        tfStyle: 'box',
+      });
+    }
+  };
 
   return (
-    <div
-      onClick={onClose}
-      className="no-print fixed inset-0 z-[80] bg-slate-900/35 backdrop-blur-md flex items-end sm:items-center justify-center p-2 sm:p-4"
+    <LiquidSheet
+      onClose={onClose}
+      zIndexClass="z-[80]"
+      backdropClass="bg-slate-900/35"
+      maxWidthClass="max-w-md"
+      panelClass="rounded-[32px] flex flex-col h-[82vh] max-h-[88vh] overflow-hidden"
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="glass-sheet w-full max-w-md rounded-[32px] flex flex-col max-h-[88vh] overflow-hidden animate-sheet-up"
-      >
-        {/* Clean Header */}
-        <div className="p-4 pb-3 border-b border-slate-200/70 shrink-0 space-y-2 bg-white/75">
-          <div className="w-10 h-1.5 rounded-full bg-slate-300/80 mx-auto" />
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center">
-                <SlidersHorizontal className="w-4 h-4" />
-              </div>
-              <div>
-                <h3 className="text-base font-extrabold text-slate-900">Paper Style</h3>
-                <p className="text-[11px] font-medium text-slate-500">
-                  Control how this A4 sheet looks when printed
-                </p>
-              </div>
+      <div className="p-4 pb-3 border-b border-white/60 shrink-0 space-y-3">
+        <div className="w-10 h-1.5 rounded-full bg-slate-400/45 mx-auto" />
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-8 h-8 rounded-2xl bg-gradient-to-br from-pink-500 to-amber-500 text-white flex items-center justify-center shadow-sm shrink-0">
+              <Sparkles className="w-4 h-4" />
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="btn-bouncy w-8 h-8 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <div className="min-w-0">
+              <h3 className="text-sm font-extrabold text-slate-900 truncate">Paper Design</h3>
+              <p className="text-[11px] font-semibold text-slate-500 truncate">
+                1-tap presets, spacing &amp; all print rules
+              </p>
+            </div>
           </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="btn-bouncy w-8 h-8 rounded-full glass-pill text-slate-600 flex items-center justify-center shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
 
-        {/* Scrollable Apple-Settings Body */}
-        <div className="p-4 space-y-4 overflow-y-auto flex-1 bg-slate-50/60">
-          {/* 1. Page Fit & Font */}
-          <SettingGroup title="Page Fit & Font">
-            <div className="p-3.5 space-y-2">
-              <div className="flex items-center gap-2 text-[12.5px] font-bold text-slate-800">
-                <Minimize2 className="w-4 h-4 text-emerald-600" />
-                <span>Squeeze to Fit Page</span>
+        <LiquidSegment<DesignTab>
+          options={[
+            { id: 'presets', label: 'Presets', icon: <Sparkles className="w-3 h-3 text-pink-500 shrink-0" /> },
+            { id: 'spacing', label: 'Spacing', icon: <SlidersHorizontal className="w-3 h-3 text-sky-600 shrink-0" /> },
+            { id: 'rules', label: 'Rules', icon: <CheckSquare className="w-3 h-3 text-emerald-600 shrink-0" /> },
+          ]}
+          value={tab}
+          onChange={setTab}
+          size="md"
+        />
+      </div>
+
+      <div className="p-4 space-y-4 overflow-y-auto flex-1">
+        {tab === 'presets' && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => applyPreset('standard')}
+                className="btn-bouncy glass-card rounded-2xl p-3 text-left space-y-1.5"
+              >
+                <div className="w-8 h-8 rounded-xl bg-sky-500/15 text-sky-600 flex items-center justify-center">
+                  <FileText className="w-4 h-4" />
+                </div>
+                <div className="text-xs font-extrabold text-slate-900">Standard A4</div>
+                <div className="text-[10.5px] font-semibold text-slate-500 leading-snug">
+                  Balanced 11pt font, 12mm margins &amp; name strip
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => applyPreset('tight')}
+                className="btn-bouncy glass-card rounded-2xl p-3 text-left space-y-1.5"
+              >
+                <div className="w-8 h-8 rounded-xl bg-emerald-500/15 text-emerald-600 flex items-center justify-center">
+                  <Minimize2 className="w-4 h-4" />
+                </div>
+                <div className="text-xs font-extrabold text-slate-900">Tight 2-Col</div>
+                <div className="text-[10.5px] font-semibold text-slate-500 leading-snug">
+                  Compact 9.5pt, 2 columns &amp; 4-col MCQs
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => applyPreset('twoup')}
+                className="btn-bouncy glass-card rounded-2xl p-3 text-left space-y-1.5"
+              >
+                <div className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-600 flex items-center justify-center">
+                  <Columns2 className="w-4 h-4" />
+                </div>
+                <div className="text-xs font-extrabold text-slate-900">2-Up Half Sheet</div>
+                <div className="text-[10.5px] font-semibold text-slate-500 leading-snug">
+                  Print 2 unit-test copies side-by-side on 1 A4
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => applyPreset('primary')}
+                className="btn-bouncy glass-card rounded-2xl p-3 text-left space-y-1.5"
+              >
+                <div className="w-8 h-8 rounded-xl bg-pink-500/15 text-pink-600 flex items-center justify-center">
+                  <PenLine className="w-4 h-4" />
+                </div>
+                <div className="text-xs font-extrabold text-slate-900">Primary Worksheet</div>
+                <div className="text-[10.5px] font-semibold text-slate-500 leading-snug">
+                  Large LKG–Class 2 font + answer writing lines
+                </div>
+              </button>
+            </div>
+
+            {(hasFillSections || hasMatchQuestions) && (
+              <SettingGroup title="Smart Question Polish">
+                {hasFillSections && (
+                  <SettingRow
+                    icon={<Sparkles className="w-4 h-4 text-emerald-600" />}
+                    title="Auto-Fill Word Banks"
+                    subtitle="Create help boxes for Fill-in-the-Blank sections"
+                    onClick={() => {
+                      hapticSuccess();
+                      onAutoFillHelpBoxes();
+                    }}
+                  />
+                )}
+                {hasMatchQuestions && (
+                  <SettingRow
+                    icon={<Shuffle className="w-4 h-4 text-amber-600" />}
+                    title="Shuffle All Match Columns"
+                    subtitle="Randomize Column B across every Match question"
+                    onClick={() => {
+                      hapticSuccess();
+                      onShuffleAllMatches();
+                    }}
+                  />
+                )}
+              </SettingGroup>
+            )}
+          </div>
+        )}
+
+        {tab === 'spacing' && (
+          <div className="space-y-4">
+            <div className="glass-card rounded-2xl p-3 space-y-3">
+              <div>
+                <div className="flex justify-between text-xs font-extrabold text-slate-800">
+                  <span>Font Size</span>
+                  <span className="text-sky-600">{fontSize}pt</span>
+                </div>
+                <input
+                  type="range"
+                  min={8}
+                  max={16}
+                  step={0.5}
+                  value={fontSize}
+                  onChange={(e) => onUpdateLayout({ fontSize: Number(e.target.value) })}
+                  className="w-full accent-sky-500"
+                />
               </div>
-              <div className="grid grid-cols-4 gap-1 bg-slate-100 p-1 rounded-xl">
-                {FIT_LEVELS.map((lvl) => {
-                  const active = Math.abs(fitScale - lvl.scale) < 0.01;
-                  return (
-                    <button
-                      key={lvl.scale}
-                      type="button"
-                      onClick={() => {
-                        hapticTap();
-                        onUpdateLayout({ fitScale: lvl.scale });
-                      }}
-                      className={`py-1.5 rounded-lg text-[11px] font-extrabold transition-all ${
-                        active ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
-                      }`}
-                    >
-                      {lvl.label}
-                    </button>
-                  );
-                })}
+
+              <div>
+                <div className="flex justify-between text-xs font-extrabold text-slate-800">
+                  <span>Line Spacing</span>
+                  <span className="text-emerald-600">{lineHeight.toFixed(2)}×</span>
+                </div>
+                <input
+                  type="range"
+                  min={1.1}
+                  max={1.9}
+                  step={0.05}
+                  value={lineHeight}
+                  onChange={(e) => onUpdateLayout({ lineHeight: Number(e.target.value) })}
+                  className="w-full accent-emerald-500"
+                />
+              </div>
+
+              <div>
+                <div className="flex justify-between text-xs font-extrabold text-slate-800">
+                  <span>Page Margins</span>
+                  <span className="text-pink-600">{marginMm}mm</span>
+                </div>
+                <input
+                  type="range"
+                  min={6}
+                  max={20}
+                  step={1}
+                  value={marginMm}
+                  onChange={(e) => onUpdateLayout({ marginMm: Number(e.target.value) })}
+                  className="w-full accent-pink-500"
+                />
+              </div>
+
+              <div>
+                <div className="flex justify-between text-xs font-extrabold text-slate-800">
+                  <span>Page Fit Scale</span>
+                  <span className="text-amber-600">{Math.round(fitScale * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0.78}
+                  max={1.12}
+                  step={0.02}
+                  value={fitScale}
+                  onChange={(e) => onUpdateLayout({ fitScale: Number(e.target.value) })}
+                  className="w-full accent-amber-500"
+                />
               </div>
             </div>
 
-            <div className="p-3.5 space-y-2">
-              <div className="flex items-center gap-2 text-[12.5px] font-bold text-slate-800">
-                <Type className="w-4 h-4 text-sky-600" />
-                <span>Print Font Style</span>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider px-1">
+                  Page Columns
+                </div>
+                <LiquidSegment<'1' | '2'>
+                  options={[
+                    { id: '1', label: '1 Col' },
+                    { id: '2', label: '2 Col' },
+                  ]}
+                  value={colsStr}
+                  onChange={(v) => onUpdateLayout({ columns: Number(v) as 1 | 2 })}
+                />
               </div>
-              <div className="grid grid-cols-2 gap-1.5">
+
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider px-1">
+                  Font Type
+                </div>
+                <LiquidSegment<'sans' | 'serif'>
+                  options={[
+                    { id: 'sans', label: 'Sans' },
+                    { id: 'serif', label: 'Serif' },
+                  ]}
+                  value={fontFamily}
+                  onChange={(v) => onUpdateLayout({ fontFamily: v })}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider px-1 flex items-center gap-1">
+                <Type className="w-3.5 h-3.5 text-sky-500" /> Paper Font Pack
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
                 {FONT_PACKS.map((fp) => {
-                  const active = fontPack === fp.id;
+                  const active = (layout.fontPack || 'classic') === fp.id;
                   return (
                     <button
                       key={fp.id}
@@ -216,332 +401,299 @@ export const PrintPolishSheet: React.FC<PrintPolishSheetProps> = ({
                         hapticTap();
                         onUpdateLayout({ fontPack: fp.id });
                       }}
-                      className={`btn-bouncy py-2 px-2.5 rounded-xl text-[11.5px] font-bold border text-center ${
+                      className={`btn-bouncy py-2 px-1 rounded-2xl text-center border ${
                         active
-                          ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                          : 'bg-slate-50 text-slate-700 border-slate-200/80'
+                          ? 'glass-nav-pill text-slate-950 border-white shadow-sm'
+                          : 'bg-white/50 text-slate-600 border-white/60'
                       }`}
                     >
-                      {fp.label}
+                      <div className="text-[11px] font-extrabold">{fp.label}</div>
+                      <div className="text-[9px] font-semibold text-slate-500">{fp.sample}</div>
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            <SettingRow
-              icon={<Columns2 className="w-4 h-4" />}
-              tint="sky"
-              title="2 Papers on 1 Sheet"
-              subtitle="Prints two half-A4 copies side-by-side (saves 50% paper)"
-              right={
-                <IosSwitch
-                  checked={twoUpOn}
-                  onChange={(v) => onUpdateLayout({ twoUpMode: v })}
-                  ariaLabel="2 Papers on 1 Sheet"
-                />
-              }
-            />
-          </SettingGroup>
-
-          {/* 2. Question Formatting */}
-          <SettingGroup title="Questions">
-            <div className="p-3.5 space-y-2">
-              <div className="flex items-center gap-2 text-[12.5px] font-bold text-slate-800">
-                <CheckSquare className="w-4 h-4 text-emerald-600" />
-                <span>True / False Answer Box</span>
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider px-1 flex items-center gap-1">
+                <Grid2x2 className="w-3.5 h-3.5 text-emerald-500" /> MCQ Option Columns
               </div>
-              <div className="grid grid-cols-4 gap-1 bg-slate-100 p-1 rounded-xl">
-                {TF_OPTIONS.map((opt) => (
+              <LiquidSegment<'auto' | '1' | '2' | '4'>
+                options={[
+                  { id: 'auto', label: 'Auto' },
+                  { id: '1', label: '1 Col' },
+                  { id: '2', label: '2 Col' },
+                  { id: '4', label: '4 Col' },
+                ]}
+                value={mcqColsStr}
+                onChange={(v) =>
+                  onUpdateLayout({
+                    mcqColumns: (v === 'auto' ? 'auto' : Number(v)) as McqColumnsMode,
+                  })
+                }
+              />
+            </div>
+
+            <SettingGroup title="Sheet Mode">
+              <SettingRow
+                icon={<PenLine className="w-4 h-4 text-emerald-600" />}
+                title="Worksheet Writing Lines"
+                subtitle="On-paper answer lines for LKG–Class 2"
+                right={
+                  <IosSwitch
+                    checked={Boolean(layout.worksheetMode)}
+                    onChange={(v) => onUpdateLayout({ worksheetMode: v })}
+                  />
+                }
+              />
+              <SettingRow
+                icon={<Columns2 className="w-4 h-4 text-amber-600" />}
+                title="2-Up Half-Page Print"
+                subtitle="Fit 2 copies on one landscape A4 sheet"
+                right={
+                  <IosSwitch
+                    checked={Boolean(layout.twoUpMode)}
+                    onChange={(v) => onUpdateLayout({ twoUpMode: v })}
+                  />
+                }
+              />
+            </SettingGroup>
+          </div>
+        )}
+
+        {tab === 'rules' && (
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider px-1">
+                True / False Format
+              </div>
+              <LiquidSegment<TrueFalseStyle>
+                options={[
+                  { id: 'box', label: '☐ Box' },
+                  { id: 'tf', label: '[T/F]' },
+                  { id: 'full', label: 'Full' },
+                  { id: 'none', label: 'Hide' },
+                ]}
+                value={tfStyle}
+                onChange={(v) => onUpdateLayout({ tfStyle: v })}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider px-1">
+                Question Prefix
+              </div>
+              <LiquidSegment<QuestionPrefixStyle>
+                options={[
+                  { id: 'auto', label: 'Auto' },
+                  { id: 'Q', label: 'Q1.' },
+                  { id: 'num', label: '1.' },
+                  { id: 'hi', label: 'प्र.1' },
+                ]}
+                value={qPrefix}
+                onChange={(v) => onUpdateLayout({ qPrefixStyle: v })}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider px-1">
+                Question Numbering
+              </div>
+              <LiquidSegment<NumberingMode>
+                options={[
+                  { id: 'continuous', label: 'Continuous (1..20)' },
+                  { id: 'per-section', label: 'Reset Per Section' },
+                ]}
+                value={numMode}
+                onChange={(v) => onUpdateLayout({ numberingMode: v })}
+              />
+            </div>
+
+            <SettingGroup title="Paper & Header Toggles">
+              <SettingRow
+                icon={<Frame className="w-4 h-4 text-slate-700" />}
+                title="Page Border Frame"
+                right={
+                  <IosSwitch
+                    checked={Boolean(layout.showBorder)}
+                    onChange={(v) => onUpdateLayout({ showBorder: v })}
+                  />
+                }
+              />
+              <SettingRow
+                icon={<Tag className="w-4 h-4 text-emerald-600" />}
+                title="Marks Badge [2]"
+                right={
+                  <IosSwitch
+                    checked={layout.showMarksBadge !== false}
+                    onChange={(v) => onUpdateLayout({ showMarksBadge: v })}
+                  />
+                }
+              />
+              <SettingRow
+                icon={<Minimize2 className="w-4 h-4 text-sky-600" />}
+                title="Compact Header"
+                right={
+                  <IosSwitch
+                    checked={Boolean(layout.compactHeader)}
+                    onChange={(v) => onUpdateLayout({ compactHeader: v })}
+                  />
+                }
+              />
+              <SettingRow
+                icon={<UserSquare2 className="w-4 h-4 text-sky-600" />}
+                title="Student Name / Roll Strip"
+                right={
+                  <IosSwitch
+                    checked={layout.showStudentStrip !== false}
+                    onChange={(v) => onUpdateLayout({ showStudentStrip: v })}
+                  />
+                }
+              />
+              <SettingRow
+                icon={<Layers className="w-4 h-4 text-indigo-600" />}
+                title="Section Total Marks"
+                right={
+                  <IosSwitch
+                    checked={layout.showSectionMarks !== false}
+                    onChange={(v) => onUpdateLayout({ showSectionMarks: v })}
+                  />
+                }
+              />
+              <SettingRow
+                icon={<FileText className="w-4 h-4 text-slate-600" />}
+                title="Running Header (Page 2+)"
+                right={
+                  <IosSwitch
+                    checked={Boolean(layout.showRunningHeader)}
+                    onChange={(v) => onUpdateLayout({ showRunningHeader: v })}
+                  />
+                }
+              />
+              <SettingRow
+                icon={<FileSignature className="w-4 h-4 text-emerald-600" />}
+                title="Invigilator Signature Box"
+                right={
+                  <IosSwitch
+                    checked={Boolean(layout.showInvigilatorBox)}
+                    onChange={(v) => onUpdateLayout({ showInvigilatorBox: v })}
+                  />
+                }
+              />
+              <SettingRow
+                icon={<FileText className="w-4 h-4 text-amber-600" />}
+                title="P.T.O. & Page Footer"
+                right={
+                  <IosSwitch
+                    checked={layout.showPtoFooter !== false && layout.showFooter !== false}
+                    onChange={(v) => onUpdateLayout({ showPtoFooter: v, showFooter: v })}
+                  />
+                }
+              />
+            </SettingGroup>
+
+            <SettingGroup title="Exam Extras">
+              <SettingRow
+                icon={<CircleDot className="w-4 h-4 text-emerald-600" />}
+                title="Bottom OMR Bubble Strip"
+                right={
+                  <IosSwitch
+                    checked={Boolean(layout.showOmrStrip)}
+                    onChange={(v) => onUpdateLayout({ showOmrStrip: v })}
+                  />
+                }
+              />
+              <SettingRow
+                icon={<BarChart3 className="w-4 h-4 text-pink-600" />}
+                title="Blueprint Summary Box"
+                right={
+                  <IosSwitch
+                    checked={Boolean(layout.showBlueprintSummary)}
+                    onChange={(v) => onUpdateLayout({ showBlueprintSummary: v })}
+                  />
+                }
+              />
+              <SettingRow
+                icon={<FilePlus2 className="w-4 h-4 text-sky-600" />}
+                title="Append Rough Work Page"
+                right={
+                  <IosSwitch
+                    checked={Boolean(layout.appendRoughWorkPage)}
+                    onChange={(v) => onUpdateLayout({ appendRoughWorkPage: v })}
+                  />
+                }
+              />
+            </SettingGroup>
+
+            <div className="glass-card rounded-2xl p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
+                  <Stamp className="w-3.5 h-3.5 text-pink-500" /> Diagonal Watermark
+                </span>
+                {schoolName && (
                   <button
-                    key={opt.id}
                     type="button"
                     onClick={() => {
                       hapticTap();
-                      onUpdateLayout({ tfStyle: opt.id });
+                      onUpdateLayout({
+                        watermarkText: layout.watermarkText ? '' : schoolName.toUpperCase(),
+                      });
                     }}
-                    className={`py-1.5 px-1 rounded-lg text-center transition-all ${
-                      tfStyle === opt.id
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-500'
-                    }`}
+                    className="text-[10.5px] font-extrabold text-sky-600"
                   >
-                    <div className="text-[11px] font-extrabold leading-tight">{opt.sample}</div>
-                    <div className="text-[9px] font-semibold opacity-75">{opt.label}</div>
+                    {layout.watermarkText ? 'Clear' : 'Use School Name'}
                   </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="p-3.5 space-y-2">
-              <div className="flex items-center gap-2 text-[12.5px] font-bold text-slate-800">
-                <Hash className="w-4 h-4 text-sky-600" />
-                <span>Question Numbering</span>
-              </div>
-              <div className="grid grid-cols-2 gap-1 bg-slate-100 p-1 rounded-xl">
-                <button
-                  type="button"
-                  onClick={() => {
-                    hapticTap();
-                    onUpdateLayout({ numberingMode: 'continuous' });
-                  }}
-                  className={`py-1.5 rounded-lg text-[11px] font-extrabold ${
-                    numberingMode === 'continuous'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-500'
-                  }`}
-                >
-                  Continuous (1→30)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    hapticTap();
-                    onUpdateLayout({ numberingMode: 'per-section' });
-                  }}
-                  className={`py-1.5 rounded-lg text-[11px] font-extrabold ${
-                    numberingMode === 'per-section'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-500'
-                  }`}
-                >
-                  Reset Per Section
-                </button>
-              </div>
-              <div className="grid grid-cols-4 gap-1 bg-slate-100 p-1 rounded-xl">
-                {PREFIX_OPTIONS.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => {
-                      hapticTap();
-                      onUpdateLayout({ qPrefixStyle: p.id });
-                    }}
-                    className={`py-1.5 rounded-lg text-[11px] font-extrabold ${
-                      prefixStyle === p.id
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-500'
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="p-3.5 space-y-2">
-              <div className="flex items-center gap-2 text-[12.5px] font-bold text-slate-800">
-                <Grid2x2 className="w-4 h-4 text-pink-500" />
-                <span>MCQ Options Per Row</span>
-              </div>
-              <div className="grid grid-cols-4 gap-1 bg-slate-100 p-1 rounded-xl">
-                {MCQ_COL_OPTIONS.map((c) => (
-                  <button
-                    key={String(c.id)}
-                    type="button"
-                    onClick={() => {
-                      hapticTap();
-                      onUpdateLayout({ mcqColumns: c.id });
-                    }}
-                    className={`py-1.5 rounded-lg text-[11px] font-extrabold ${
-                      mcqCols === c.id
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-500'
-                    }`}
-                  >
-                    {c.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {sections.length > 0 && (
-              <div className="p-3.5 space-y-2">
-                <div className="flex items-center gap-2 text-[12.5px] font-bold text-slate-800">
-                  <Layers className="w-4 h-4 text-amber-500" />
-                  <span>Set Marks for Whole Section</span>
-                </div>
-                <div className="flex gap-1.5 overflow-x-auto pb-0.5">
-                  {sections.map((sec) => (
-                    <button
-                      key={sec.id}
-                      type="button"
-                      onClick={() => {
-                        hapticTap();
-                        setSelectedSecId(sec.id);
-                      }}
-                      className={`btn-bouncy shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold border max-w-[160px] truncate ${
-                        selectedSecId === sec.id
-                          ? 'bg-slate-900 text-white border-slate-900'
-                          : 'bg-slate-50 text-slate-600 border-slate-200'
-                      }`}
-                    >
-                      {sec.title}
-                    </button>
-                  ))}
-                </div>
-                <div className="grid grid-cols-6 gap-1">
-                  {BULK_MARKS.map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => {
-                        if (!selectedSecId) return;
-                        hapticSuccess();
-                        onSetSectionMarks(selectedSecId, m);
-                      }}
-                      className="btn-bouncy py-1.5 rounded-xl bg-amber-50 border border-amber-200/80 text-amber-900 text-[11px] font-extrabold"
-                    >
-                      {formatMarksValue(m)}m
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </SettingGroup>
-
-          {/* 3. Header, Footer & Watermark */}
-          <SettingGroup title="Header & Footer">
-            <SettingRow
-              icon={<UserSquare2 className="w-4 h-4" />}
-              tint="emerald"
-              title="Student Name & Roll Strip"
-              subtitle="Ideal for LKG–Class 2 worksheets"
-              right={
-                <IosSwitch
-                  checked={studentStripOn}
-                  onChange={(v) => onUpdateLayout({ showStudentStrip: v })}
-                  ariaLabel="Student Name Strip"
-                />
-              }
-            />
-            <SettingRow
-              icon={<FileSignature className="w-4 h-4" />}
-              tint="amber"
-              title="Invigilator & Principal Sign Box"
-              subtitle="Prints signature & marks strip at bottom"
-              right={
-                <IosSwitch
-                  checked={invigilatorOn}
-                  onChange={(v) => onUpdateLayout({ showInvigilatorBox: v })}
-                  ariaLabel="Invigilator Sign Box"
-                />
-              }
-            />
-            <SettingRow
-              title="Section Marks Math"
-              subtitle="Shows 5 × 1 = 5 on each section header"
-              right={
-                <IosSwitch
-                  checked={sectionMarksOn}
-                  onChange={(v) => onUpdateLayout({ showSectionMarks: v })}
-                  ariaLabel="Section Marks Math"
-                />
-              }
-            />
-            <SettingRow
-              title="Running Header (Pages 2+)"
-              subtitle="Repeats school, class & subject at top of every new page"
-              right={
-                <IosSwitch
-                  checked={runningHeaderOn}
-                  onChange={(v) => onUpdateLayout({ showRunningHeader: v })}
-                  ariaLabel="Running Header"
-                />
-              }
-            />
-            <SettingRow
-              title="Page Footer (Page X of Y)"
-              subtitle="Prints subject, page numbers & footer bar on every page"
-              right={
-                <IosSwitch
-                  checked={footerOn}
-                  onChange={(v) => onUpdateLayout({ showFooter: v })}
-                  ariaLabel="Page Footer"
-                />
-              }
-            />
-                        <SettingRow
-              title="P.T.O. Footer"
-              subtitle="Automatically printed on multi-page papers"
-              right={
-                <IosSwitch
-                  checked={ptoOn}
-                  onChange={(v) => onUpdateLayout({ showPtoFooter: v })}
-                  ariaLabel="P.T.O. Footer"
-                />
-              }
-            />
-
-            <div className="p-3.5 space-y-2">
-              <div className="flex items-center gap-2 text-[12.5px] font-bold text-slate-800">
-                <Stamp className="w-4 h-4 text-pink-500" />
-                <span>Subtle Print Watermark</span>
+                )}
               </div>
               <input
                 type="text"
                 value={layout.watermarkText || ''}
                 onChange={(e) => onUpdateLayout({ watermarkText: e.target.value })}
-                placeholder="None (e.g. CONFIDENTIAL)"
+                placeholder="Optional faint background text..."
                 className="glass-input w-full rounded-xl px-3 py-2 text-xs font-bold"
               />
-              <div className="flex gap-1.5 overflow-x-auto pb-0.5">
-                {watermarkPresets.map((wm, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => {
-                      hapticTap();
-                      onUpdateLayout({ watermarkText: wm });
-                    }}
-                    className={`btn-bouncy shrink-0 px-2.5 py-1 rounded-full text-[10.5px] font-bold border ${
-                      (layout.watermarkText || '') === wm
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-slate-50 text-slate-600 border-slate-200'
-                    }`}
-                  >
-                    {wm || 'None'}
-                  </button>
-                ))}
-              </div>
             </div>
-          </SettingGroup>
 
-          {/* 4. 1-Tap Paper Fixes */}
-          {(hasFillSections || hasMatchQuestions) && (
-            <SettingGroup title="1-Tap Fixes">
-              {hasFillSections && (
-                <SettingRow
-                  icon={<Sparkles className="w-4 h-4" />}
-                  tint="emerald"
-                  title="Add Word Box for Fill-ups"
-                  subtitle="Auto-extracts & shuffles answers into a Help Box"
-                  showChevron
-                  onClick={() => {
-                    hapticSuccess();
-                    onAutoFillHelpBoxes();
-                    onClose();
-                  }}
-                />
-              )}
-              {hasMatchQuestions && (
-                <SettingRow
-                  icon={<Shuffle className="w-4 h-4" />}
-                  tint="amber"
-                  title="Shuffle Match Column B"
-                  subtitle="Mixes right-hand answers so they aren't aligned"
-                  showChevron
-                  onClick={() => {
-                    hapticSuccess();
-                    onShuffleAllMatches();
-                    onClose();
-                  }}
-                />
-              )}
-            </SettingGroup>
-          )}
-        </div>
+            {sections.length > 0 && (
+              <div className="glass-card rounded-2xl p-3 space-y-2">
+                <div className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider">
+                  Quick Marks Per Question
+                </div>
+                <div className="space-y-1.5">
+                  {sections.map((sec) => {
+                    const currentM = sec.questions[0]?.marks ?? 1;
+                    return (
+                      <div key={sec.id} className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-bold text-slate-700 truncate flex-1">{sec.title}</span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {[0.5, 1, 2, 3, 5].map((m) => (
+                            <button
+                              key={m}
+                              type="button"
+                              onClick={() => {
+                                hapticTap();
+                                onSetSectionMarks(sec.id, m);
+                              }}
+                              className={`px-2 py-1 rounded-lg text-[10.5px] font-extrabold border ${
+                                currentM === m
+                                  ? 'bg-slate-900 text-white border-slate-900'
+                                  : 'bg-white/70 text-slate-600 border-white'
+                              }`}
+                            >
+                              {formatMarksValue(m)}m
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
-    </div>
+    </LiquidSheet>
   );
 };

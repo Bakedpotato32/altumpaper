@@ -4,129 +4,249 @@
 
 :root {
   color-scheme: light;
+  --spring-snappy: cubic-bezier(0.22, 1.35, 0.36, 1);
+  --spring-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+  --glass-border: rgba(255, 255, 255, 0.78);
+  --glass-specular: inset 0 1.5px 0 rgba(255, 255, 255, 0.96), inset 0 -1px 0 rgba(15, 23, 42, 0.04);
 }
 
 * {
   -webkit-tap-highlight-color: transparent;
 }
 
-html, body {
-  overscroll-behavior-y: none;
+html,
+body {
+  overscroll-behavior: none;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
 
 body {
-  font-family: 'Inter', 'Noto Sans Devanagari', system-ui, sans-serif;
-  background: #f4f9ff;
+  font-family: 'Inter', 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif;
+  background: #edf6ff;
   color: #0f172a;
   overflow-x: hidden;
   padding-top: env(safe-area-inset-top);
   padding-bottom: env(safe-area-inset-bottom);
 }
 
-/* ===== 60fps iOS Liquid Glass + AltumCore Light Mesh (Zero heavy animated blurs) ===== */
+/* Native Android feel: no accidental text selection or 300ms delay on controls */
+button,
+a,
+[role='button'] {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* ===== v8.0 Luminous AltumCore Liquid Mesh (60fps GPU-safe) ===== */
 .liquid-bg {
-  background-color: #f4f9ff;
+  background-color: #eef6ff;
   background-image:
-    radial-gradient(65% 45% at 10% 4%, rgba(16, 185, 129, 0.16) 0%, transparent 72%),
-    radial-gradient(60% 45% at 92% 8%, rgba(14, 165, 233, 0.18) 0%, transparent 72%),
-    radial-gradient(58% 45% at 88% 84%, rgba(236, 72, 153, 0.12) 0%, transparent 72%),
-    radial-gradient(55% 42% at 10% 88%, rgba(245, 158, 11, 0.14) 0%, transparent 72%),
-    linear-gradient(180deg, #f5faff 0%, #f8fcfa 52%, #fffaf7 100%);
+    radial-gradient(62% 46% at 8% 6%, rgba(16, 185, 129, 0.24) 0%, transparent 68%),
+    radial-gradient(58% 46% at 92% 10%, rgba(14, 165, 233, 0.26) 0%, transparent 68%),
+    radial-gradient(55% 44% at 88% 82%, rgba(236, 72, 153, 0.20) 0%, transparent 68%),
+    radial-gradient(54% 44% at 10% 88%, rgba(245, 158, 11, 0.22) 0%, transparent 68%),
+    radial-gradient(40% 35% at 50% 45%, rgba(225, 29, 72, 0.07) 0%, transparent 70%),
+    linear-gradient(180deg, #eff7ff 0%, #f4fbf8 52%, #fff8f2 100%);
   background-attachment: fixed;
 }
 
+/* ===== True Specular Liquid Glass Surfaces ===== */
 .liquid-surface,
-.glass-card {
+.glass-card,
+.altum-card {
   background: linear-gradient(
     145deg,
-    rgba(255, 255, 255, 0.90) 0%,
-    rgba(255, 255, 255, 0.72) 100%
+    rgba(255, 255, 255, 0.70) 0%,
+    rgba(255, 255, 255, 0.48) 100%
   );
-  backdrop-filter: blur(16px) saturate(180%);
-  -webkit-backdrop-filter: blur(16px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(22px) saturate(210%);
+  -webkit-backdrop-filter: blur(22px) saturate(210%);
+  border: 1px solid var(--glass-border);
   box-shadow:
-    0 12px 30px -14px rgba(15, 23, 42, 0.10),
-    0 2px 6px -1px rgba(15, 23, 42, 0.04),
-    inset 0 1.5px 0 rgba(255, 255, 255, 1);
+    0 12px 32px -14px rgba(15, 23, 42, 0.12),
+    0 2px 8px -2px rgba(15, 23, 42, 0.05),
+    var(--glass-specular);
+  transition: transform 220ms var(--spring-smooth), box-shadow 220ms ease, background 220ms ease;
 }
 
 .glass-pill {
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.92) 0%,
-    rgba(255, 255, 255, 0.78) 100%
+    rgba(255, 255, 255, 0.78) 0%,
+    rgba(255, 255, 255, 0.56) 100%
   );
-  backdrop-filter: blur(20px) saturate(190%);
-  -webkit-backdrop-filter: blur(20px) saturate(190%);
-  border: 1px solid rgba(255, 255, 255, 0.98);
+  backdrop-filter: blur(24px) saturate(220%);
+  -webkit-backdrop-filter: blur(24px) saturate(220%);
+  border: 1px solid rgba(255, 255, 255, 0.88);
   box-shadow:
-    0 10px 28px -10px rgba(15, 23, 42, 0.14),
+    0 10px 26px -10px rgba(15, 23, 42, 0.16),
+    0 2px 6px -1px rgba(15, 23, 42, 0.05),
+    var(--glass-specular);
+}
+
+.glass-dock {
+  background: linear-gradient(
+    180deg,
+    rgba(241, 245, 249, 0.72) 0%,
+    rgba(226, 232, 240, 0.56) 100%
+  );
+  backdrop-filter: blur(26px) saturate(210%);
+  -webkit-backdrop-filter: blur(26px) saturate(210%);
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  box-shadow:
+    0 16px 38px -10px rgba(15, 23, 42, 0.30),
+    0 4px 12px -2px rgba(15, 23, 42, 0.14),
+    0 0 0 1px rgba(255, 255, 255, 0.55) inset,
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.95);
+}
+
+.glass-nav-pill {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.92) 0%,
+    rgba(241, 245, 249, 0.78) 100%
+  );
+  backdrop-filter: blur(16px) saturate(210%);
+  -webkit-backdrop-filter: blur(16px) saturate(210%);
+  border: 1px solid rgba(15, 23, 42, 0.11);
+  box-shadow:
+    0 6px 16px -5px rgba(15, 23, 42, 0.22),
+    0 2px 5px -1px rgba(15, 23, 42, 0.10),
     inset 0 1.5px 0 rgba(255, 255, 255, 1);
 }
 
 .glass-sheet {
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.97) 0%,
-    rgba(248, 251, 255, 0.95) 100%
+    rgba(255, 255, 255, 0.86) 0%,
+    rgba(246, 250, 255, 0.78) 100%
   );
-  backdrop-filter: blur(22px) saturate(190%);
-  -webkit-backdrop-filter: blur(22px) saturate(190%);
-  border: 1px solid rgba(255, 255, 255, 1);
+  backdrop-filter: blur(30px) saturate(215%);
+  -webkit-backdrop-filter: blur(30px) saturate(215%);
+  border: 1px solid rgba(255, 255, 255, 0.92);
   box-shadow:
-    0 -14px 40px -10px rgba(15, 23, 42, 0.18),
+    0 -16px 48px -12px rgba(15, 23, 42, 0.22),
+    0 18px 42px -14px rgba(15, 23, 42, 0.18),
     inset 0 1.5px 0 rgba(255, 255, 255, 1);
 }
 
 .glass-input {
-  background: rgba(255, 255, 255, 0.92);
-  border: 1.5px solid rgba(148, 163, 184, 0.25);
-  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+  background: rgba(255, 255, 255, 0.76);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.03);
+  transition: border-color 160ms ease, box-shadow 180ms ease, background-color 160ms ease;
 }
 
 .glass-input:focus {
   outline: none;
-  background: #ffffff;
+  background: rgba(255, 255, 255, 0.96);
   border-color: #0ea5e9;
-  box-shadow: 0 0 0 3.5px rgba(14, 165, 233, 0.14);
+  box-shadow: 0 0 0 3.5px rgba(14, 165, 233, 0.16);
 }
 
-/* Snappy iOS Spring Buttons */
+/* ===== Native Spring Buttons & Micro-Interactions ===== */
 .btn-bouncy {
-  transition: transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.15s ease;
+  transition:
+    transform 240ms var(--spring-snappy),
+    background-color 160ms ease,
+    box-shadow 180ms ease,
+    opacity 150ms ease;
   will-change: transform;
 }
 
 .btn-bouncy:active {
-  transform: scale(0.94);
+  transform: scale(0.935);
 }
 
+/* ===== Native Motion Keyframes (GPU Transform + Opacity Only) ===== */
 @keyframes splashPop {
-  0% { opacity: 0; transform: scale(0.88) translateY(10px); }
-  100% { opacity: 1; transform: scale(1) translateY(0); }
+  0% { opacity: 0; transform: scale(0.86) translate3d(0, 12px, 0); }
+  100% { opacity: 1; transform: scale(1) translate3d(0, 0, 0); }
 }
 
 @keyframes splashBar {
-  0% { transform: translateX(-100%); }
-  100% { transform: translateX(0%); }
+  0% { transform: translate3d(-100%, 0, 0); }
+  100% { transform: translate3d(0%, 0, 0); }
 }
 
 @keyframes sheetUp {
-  0% { opacity: 0; transform: translate3d(0, 28px, 0); }
-  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+  0% { opacity: 0; transform: translate3d(0, 42px, 0) scale(0.975); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes backdropIn {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+@keyframes screenIn {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+@keyframes toastDrop {
+  0% { opacity: 0; transform: translate3d(0, -18px, 0) scale(0.92); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes popIn {
+  0% { opacity: 0; transform: scale(0.92) translate3d(0, 8px, 0); }
+  100% { opacity: 1; transform: scale(1) translate3d(0, 0, 0); }
 }
 
 .animate-splash-pop {
-  animation: splashPop 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: splashPop 0.48s var(--spring-smooth) forwards;
 }
 
 .animate-splash-bar {
-  animation: splashBar 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: splashBar 0.8s var(--spring-smooth) forwards;
 }
 
 .animate-sheet-up {
-  animation: sheetUp 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: sheetUp 0.34s var(--spring-smooth) forwards;
+  will-change: transform, opacity;
+}
+
+.animate-backdrop-in {
+  animation: backdropIn 0.22s ease-out forwards;
+}
+
+.animate-screen-in {
+  animation: screenIn 0.22s ease-out;
+}
+
+.animate-toast-drop {
+  animation: toastDrop 0.32s var(--spring-snappy) forwards;
+  will-change: transform, opacity;
+}
+
+.animate-pop-in {
+  animation: popIn 0.26s var(--spring-snappy) forwards;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-sheet-up,
+  .animate-backdrop-in,
+  .animate-screen-in,
+  .animate-toast-drop,
+  .animate-pop-in {
+    animation-duration: 0.01ms !important;
+  }
+}
+
+/* Hide scrollbars on horizontal chip bars while keeping touch scroll silky */
+.overflow-x-auto::-webkit-scrollbar {
+  display: none;
+}
+.overflow-x-auto {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 ::-webkit-scrollbar {
@@ -134,7 +254,7 @@ body {
   height: 4px;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.32);
+  background: rgba(148, 163, 184, 0.34);
   border-radius: 999px;
 }
 
@@ -188,7 +308,8 @@ body {
 }
 
 @media print {
-  html, body {
+  html,
+  body {
     margin: 0 !important;
     padding: 0 !important;
     background: #ffffff !important;
@@ -229,86 +350,4 @@ body {
     break-inside: avoid;
     page-break-inside: avoid;
   }
-}
-
-
-/* v7.2 Human-First Liquid Glass Polish */
-.liquid-surface {
-  background: rgba(255, 255, 255, 0.86) !important;
-  backdrop-filter: blur(18px) saturate(165%) !important;
-  -webkit-backdrop-filter: blur(18px) saturate(165%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.92) !important;
-  box-shadow: 0 8px 28px -8px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9) !important;
-}
-
-.glass-sheet {
-  background: rgba(248, 250, 252, 0.94) !important;
-  backdrop-filter: blur(24px) saturate(180%) !important;
-  -webkit-backdrop-filter: blur(24px) saturate(180%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.95) !important;
-  box-shadow: 0 22px 50px -12px rgba(15, 23, 42, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.95) !important;
-}
-
-.glass-input {
-  background: rgba(255, 255, 255, 0.96) !important;
-  border: 1px solid rgba(203, 213, 225, 0.85) !important;
-  transition: border-color 150ms ease, box-shadow 150ms ease;
-}
-
-.glass-input:focus {
-  outline: none !important;
-  border-color: #10b981 !important;
-  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.14) !important;
-}
-
-.glass-pill {
-  background: rgba(255, 255, 255, 0.88) !important;
-  backdrop-filter: blur(12px) !important;
-  -webkit-backdrop-filter: blur(12px) !important;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05) !important;
-}
-
-.btn-bouncy {
-  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms ease, box-shadow 140ms ease;
-}
-
-.btn-bouncy:active {
-  transform: scale(0.97);
-}
-
-
-/* v7.2 Batch 2: App-Wide Calm Hierarchy */
-body {
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  text-rendering: optimizeLegibility;
-}
-
-/* Unified calm frosted cards across Home, Digitizer & Vault */
-.glass-card,
-.altum-card {
-  background: rgba(255, 255, 255, 0.88) !important;
-  backdrop-filter: blur(16px) saturate(150%) !important;
-  -webkit-backdrop-filter: blur(16px) saturate(150%) !important;
-  border: 1px solid rgba(226, 232, 240, 0.88) !important;
-  box-shadow: 0 6px 22px -10px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.92) !important;
-}
-
-/* Calm floating bottom navigation bar */
-nav.fixed.bottom-0,
-div.fixed.bottom-0.inset-x-0.z-50 {
-  background: rgba(255, 255, 255, 0.86) !important;
-  backdrop-filter: blur(22px) saturate(180%) !important;
-  -webkit-backdrop-filter: blur(22px) saturate(180%) !important;
-  border-top: 1px solid rgba(226, 232, 240, 0.85) !important;
-  box-shadow: 0 -8px 28px -12px rgba(15, 23, 42, 0.09) !important;
-}
-
-/* Hide noisy scrollbars on horizontal chip bars while keeping touch scroll smooth */
-.overflow-x-auto::-webkit-scrollbar {
-  display: none;
-}
-.overflow-x-auto {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
 }

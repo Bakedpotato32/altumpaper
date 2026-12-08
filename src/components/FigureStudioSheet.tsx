@@ -1,3 +1,4 @@
+import { LiquidSheet } from './LiquidSheet';
 import React, { useEffect, useState } from 'react';
 import {
   Check,
@@ -325,14 +326,13 @@ export const FigureStudioSheet: React.FC<FigureStudioSheetProps> = ({
   };
 
   return (
-    <div
-      onClick={onClose}
-      className="no-print fixed inset-0 z-[92] bg-slate-900/45 backdrop-blur-md flex items-end sm:items-center justify-center p-2 sm:p-4"
+    <LiquidSheet
+      onClose={onClose}
+      zIndexClass="z-[92]"
+      backdropClass="bg-slate-900/45"
+      maxWidthClass="max-w-xl"
+      panelClass="rounded-[30px] flex flex-col max-h-[92vh] overflow-hidden"
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="glass-sheet w-full max-w-xl rounded-[30px] flex flex-col max-h-[92vh] overflow-hidden animate-sheet-up"
-      >
         {/* Header */}
         <div className="p-4 pb-3 border-b border-slate-200/70 shrink-0 space-y-2">
           <div className="w-10 h-1.5 rounded-full bg-slate-300/80 mx-auto" />
@@ -871,7 +871,6 @@ export const FigureStudioSheet: React.FC<FigureStudioSheetProps> = ({
             Save {figures.length > 0 ? `${figures.length} Figure${figures.length > 1 ? 's' : ''} & Layout` : 'Changes'}
           </button>
         </div>
-      </div>
-    </div>
+    </LiquidSheet>
   );
 };

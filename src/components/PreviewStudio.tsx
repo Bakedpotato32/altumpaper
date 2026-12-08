@@ -84,6 +84,8 @@ import { MultiSetModal } from './MultiSetModal';
 import { buildPaperShareText, shareViaNativeSheet } from '../lib/printablesEngine';
 import { PrintPolishSheet } from './PrintPolishSheet';
 import { QuickHeaderSheet } from './QuickHeaderSheet';
+import { LiquidSegment } from './LiquidSegment';
+import { StudioQuickDock } from './StudioQuickDock';
 import { FigureStudioSheet } from './FigureStudioSheet';
 import { DEFAULT_FIGURE_LAYOUT } from '../lib/figureHelpers';
 import {
@@ -2860,125 +2862,68 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
           </div>
         )}
 
-        <div className="liquid-surface rounded-[24px] p-2.5 space-y-2 shadow-lg shadow-slate-900/5">
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={() => {
-                hapticTap();
-                setShowPolishSheet(true);
-              }}
-              className="btn-bouncy shrink-0 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10.5px] font-extrabold flex items-center gap-1"
-            >
-              <Sparkles className="w-3 h-3 text-emerald-600" /> Polish
-            </button>
+        <div className="glass-dock rounded-[26px] p-2.5 space-y-2">
+          {/* Row 1: Paper Identity + Marks + Undo/Redo + Collapse */}
+          <div className="flex items-center justify-between gap-1.5">
             <button
               type="button"
               onClick={() => {
                 hapticTap();
                 setShowHeaderSheet(true);
               }}
-              className="btn-bouncy min-w-0 max-w-[68%] px-3 py-1 rounded-full bg-sky-50 border border-sky-200 text-sky-900 text-[10.5px] font-extrabold flex items-center gap-1.5"
+              className="btn-bouncy min-w-0 flex-1 px-3 py-1.5 rounded-full glass-nav-pill text-slate-900 text-[11px] font-extrabold flex items-center gap-1.5 text-left"
             >
-              <PenLine className="w-3 h-3 text-sky-600 shrink-0" />
+              <PenLine className="w-3.5 h-3.5 text-sky-600 shrink-0" />
               <span className="truncate">
                 {meta.className} • {meta.subject} • {meta.examName}
               </span>
             </button>
-          </div>
-          {/* Row 1: Always-Visible Compact Strip */}
-          <div className="flex items-center justify-between gap-1.5">
-            <div className="flex items-center gap-1 min-w-0">
+
+            <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
-                onClick={() => marksDiff !== 0 && updateMetaField('maxMarks', actualMarks)}
-                className={`btn-bouncy px-2.5 py-1.5 rounded-2xl text-xs font-extrabold flex items-center gap-1 border shrink-0 ${
+                onClick={() => {
+                  hapticTap();
+                  if (marksDiff !== 0) updateMetaField('maxMarks', actualMarks);
+                  else setShowPreflight(true);
+                }}
+                title={marksDiff !== 0 ? 'Tap to sync Max Marks' : 'Pre-Flight Check'}
+                className={`btn-bouncy px-2.5 py-1.5 rounded-full text-[11px] font-extrabold flex items-center gap-1 border ${
                   marksDiff === 0
-                    ? 'bg-emerald-500/12 text-emerald-700 border-emerald-200'
-                    : 'bg-amber-500/15 text-amber-800 border-amber-300'
+                    ? 'bg-emerald-500/15 text-emerald-800 border-emerald-300/70'
+                    : 'bg-amber-500/20 text-amber-900 border-amber-300/80'
                 }`}
               >
                 {marksDiff === 0 ? (
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                 ) : (
-                  <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
                 )}
                 {actualMarks}/{meta.maxMarks}m
               </button>
 
-              <button
-                type="button"
-                onClick={() => setShowPreflight(true)}
-                title="Pre-Flight Check"
-                className={`btn-bouncy p-1.5 rounded-2xl border shrink-0 ${
-                  preflightIssues.length === 0
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-600'
-                    : 'bg-amber-50 border-amber-300 text-amber-600'
-                }`}
-              >
-                <ShieldCheck className="w-4 h-4" />
-              </button>
-
-              {!compactToolbar ? (
+              {!compactToolbar && (
                 <>
                   <button
                     type="button"
                     disabled={!canUndo}
                     onClick={onUndo}
                     title="Undo"
-                    className="btn-bouncy p-1.5 rounded-2xl bg-white border border-slate-200 text-slate-700 disabled:opacity-30 shrink-0"
+                    className="btn-bouncy p-1.5 rounded-full glass-pill text-slate-700 disabled:opacity-30"
                   >
-                    <Undo2 className="w-4 h-4" />
+                    <Undo2 className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"
                     disabled={!canRedo}
                     onClick={onRedo}
                     title="Redo"
-                    className="btn-bouncy p-1.5 rounded-2xl bg-white border border-slate-200 text-slate-700 disabled:opacity-30 shrink-0"
+                    className="btn-bouncy p-1.5 rounded-full glass-pill text-slate-700 disabled:opacity-30"
                   >
-                    <Redo2 className="w-4 h-4" />
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={handleQuickAddQuestion}
-                    title="Quick Add Question"
-                    className="btn-bouncy p-1.5 rounded-2xl bg-slate-900 text-white shrink-0"
-                  >
-                    <Plus className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      hapticTap();
-                      setShowLayoutSheet(true);
-                    }}
-                    title="Layout & Sets"
-                    className="btn-bouncy p-1.5 rounded-2xl bg-white border border-slate-200 text-pink-500 shrink-0"
-                  >
-                    <SlidersHorizontal className="w-4 h-4" />
+                    <Redo2 className="w-3.5 h-3.5" />
                   </button>
                 </>
               )}
-            </div>
-
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                disabled={isExporting}
-                onClick={handleExportPDF}
-                className="btn-bouncy px-3 py-1.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-sky-500 disabled:opacity-60 text-white text-xs font-extrabold shadow-md shadow-sky-200 flex items-center gap-1"
-              >
-                {isExporting ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Download className="w-3.5 h-3.5" />
-                )}
-                {isExporting ? `${exportProgress || '...'}` : `PDF (${totalDisplayPages}p)`}
-              </button>
 
               <button
                 type="button"
@@ -2986,86 +2931,92 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                   hapticTap();
                   setCompactToolbar((v) => !v);
                 }}
-                title={compactToolbar ? 'Expand toolbar' : 'Shrink toolbar'}
-                className="btn-bouncy p-1.5 rounded-2xl bg-slate-100 text-slate-600"
+                title={compactToolbar ? 'Expand Studio controls' : 'Compact Studio controls'}
+                className="btn-bouncy p-1.5 rounded-full glass-pill text-slate-700"
               >
                 {compactToolbar ? (
-                  <ChevronDown className="w-4 h-4" />
+                  <ChevronDown className="w-3.5 h-3.5" />
                 ) : (
-                  <ChevronUp className="w-4 h-4" />
+                  <ChevronUp className="w-3.5 h-3.5" />
                 )}
               </button>
             </div>
           </div>
 
-          {/* Expandable Row 2 + Fit/Zoom */}
+          {/* Row 2: 4 Human-First Studio Hubs (+ Add | Design | Tools | Export) */}
+          <div className="grid grid-cols-4 gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap();
+                setShowAddSheet(true);
+              }}
+              className="btn-bouncy py-2 rounded-2xl glass-nav-pill text-slate-900 text-[11px] font-extrabold flex items-center justify-center gap-1"
+            >
+              <Plus className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Add</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap();
+                setShowPolishSheet(true);
+              }}
+              className="btn-bouncy py-2 rounded-2xl glass-nav-pill text-slate-900 text-[11px] font-extrabold flex items-center justify-center gap-1"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-pink-500" />
+              <span>Design</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap();
+                setShowToolsHub(true);
+              }}
+              className="btn-bouncy py-2 rounded-2xl glass-nav-pill text-slate-900 text-[11px] font-extrabold flex items-center justify-center gap-1"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 text-sky-600" />
+              <span>Tools</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isExporting}
+              onClick={() => {
+                hapticTap();
+                setShowExportHub(true);
+              }}
+              className="btn-bouncy py-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-sky-500 disabled:opacity-60 text-white text-[11px] font-extrabold shadow-md shadow-sky-500/25 flex items-center justify-center gap-1"
+            >
+              {isExporting ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Download className="w-3.5 h-3.5" />
+              )}
+              <span>{isExporting ? `${exportProgress || '...'}` : `Export`}</span>
+            </button>
+          </div>
+
+          {/* Expandable Row 3: Finger-Draggable Student/Key Switcher + Fit & Zoom */}
           {!compactToolbar && (
             <>
-              <div className="grid grid-cols-5 gap-1.5">
-                <button
-                  type="button"
-                  onClick={handleQuickAddQuestion}
-                  className="btn-bouncy py-1.5 rounded-2xl bg-slate-900 text-white text-[10px] font-extrabold flex flex-col items-center justify-center gap-0.5 shadow-sm"
-                >
-                  <Plus className="w-3.5 h-3.5" /> Add Q
-                </button>
+              <LiquidSegment
+                options={[
+                  { id: 'paper', label: `Student Paper (${totalDisplayPages}p)` },
+                  {
+                    id: 'key',
+                    label: 'Answer Key',
+                    icon: <KeyRound className="w-3 h-3 text-amber-600 shrink-0" />,
+                  },
+                ]}
+                value={layout.showAnswerKey ? 'key' : 'paper'}
+                onChange={(mode) => updateLayout({ showAnswerKey: mode === 'key' })}
+                size="sm"
+              />
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    hapticTap();
-                    const next = !isWorksheet;
-                    updateLayout({ worksheetMode: next });
-                    onToast(next ? 'Worksheet Lines ON' : 'Worksheet Lines OFF');
-                  }}
-                  className={`btn-bouncy py-1.5 rounded-2xl text-[10px] font-bold flex flex-col items-center justify-center gap-0.5 border ${
-                    isWorksheet
-                      ? 'bg-emerald-500 text-white border-emerald-500 shadow-sm'
-                      : 'bg-white text-slate-700 border-slate-200'
-                  }`}
-                >
-                  <PenLine className="w-3.5 h-3.5" /> Lines
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    hapticTap();
-                    updateLayout({ showAnswerKey: !layout.showAnswerKey });
-                  }}
-                  className={`btn-bouncy py-1.5 rounded-2xl text-[10px] font-bold flex flex-col items-center justify-center gap-0.5 border ${
-                    layout.showAnswerKey
-                      ? 'bg-gradient-to-r from-amber-500 to-pink-500 text-white border-transparent shadow-sm'
-                      : 'bg-white text-slate-700 border-slate-200'
-                  }`}
-                >
-                  <KeyRound className="w-3.5 h-3.5" /> Key
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    hapticTap();
-                    setShowReorder(true);
-                  }}
-                  className="btn-bouncy py-1.5 rounded-2xl bg-white text-slate-700 border border-slate-200 text-[10px] font-bold flex flex-col items-center justify-center gap-0.5"
-                >
-                  <ListOrdered className="w-3.5 h-3.5 text-sky-500" /> Order
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    hapticTap();
-                    setShowLayoutSheet(true);
-                  }}
-                  className="btn-bouncy py-1.5 rounded-2xl bg-white text-slate-700 border border-slate-200 text-[10px] font-bold flex flex-col items-center justify-center gap-0.5"
-                >
-                  <SlidersHorizontal className="w-3.5 h-3.5 text-pink-500" /> Layout
-                </button>
-              </div>
-
-              <div className="flex items-center justify-between pt-0.5 px-0.5 text-[11px] text-slate-500">
+              <div className="flex items-center justify-between pt-0.5 px-0.5 text-[11px] text-slate-600">
                 <div className="flex items-center gap-1.5 min-w-0">
                   {!layout.twoUp ? (
                     <div className="flex items-center gap-1">
@@ -3083,10 +3034,10 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                           type="button"
                           disabled={isAutoFitting}
                           onClick={() => handleAutoFit(tp)}
-                          className={`btn-bouncy px-2 py-1 rounded-full text-[10px] font-extrabold border ${
+                          className={`btn-bouncy px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
                             pages.length === tp
-                              ? 'bg-emerald-500 text-white border-emerald-500'
-                              : 'bg-white text-slate-700 border-slate-200'
+                              ? 'bg-emerald-500 text-white border-emerald-500 shadow-sm'
+                              : 'glass-pill text-slate-700 border-white/80'
                           }`}
                         >
                           {tp}P
@@ -3094,7 +3045,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                       ))}
                     </div>
                   ) : (
-                    <span className="truncate">2-Up Half-Page Mode Active</span>
+                    <span className="truncate font-bold text-sky-700">2-Up Half-Page Mode</span>
                   )}
                 </div>
 
@@ -3199,9 +3150,9 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
       {activeSelection && (
         <div
           onClick={(e) => e.stopPropagation()}
-          className="no-print fixed bottom-3 inset-x-3 z-50 flex justify-center pointer-events-none"
+          className="no-print fixed inset-x-3 z-50 flex justify-center pointer-events-none" style={{ bottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
         >
-          <div className="w-full max-w-lg glass-sheet rounded-[28px] p-3 space-y-2.5 shadow-2xl pointer-events-auto animate-sheet-up">
+          <div className="w-full max-w-lg glass-dock rounded-[28px] p-3 space-y-2.5 shadow-2xl pointer-events-auto animate-sheet-up">
             <div className="flex items-center justify-between gap-2 px-1">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="px-2.5 py-0.5 rounded-full bg-slate-900 text-white text-xs font-extrabold shrink-0">
@@ -3465,9 +3416,9 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
       {activeSection && !activeSelection && (
         <div
           onClick={(e) => e.stopPropagation()}
-          className="no-print fixed bottom-3 inset-x-3 z-50 flex justify-center pointer-events-none"
+          className="no-print fixed inset-x-3 z-50 flex justify-center pointer-events-none" style={{ bottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
         >
-          <div className="w-full max-w-lg glass-sheet rounded-[28px] p-3 space-y-2.5 shadow-2xl pointer-events-auto animate-sheet-up">
+          <div className="w-full max-w-lg glass-dock rounded-[28px] p-3 space-y-2.5 shadow-2xl pointer-events-auto animate-sheet-up">
             <div className="flex items-center justify-between gap-2 px-1">
               <div className="min-w-0">
                 <div className="text-xs font-extrabold text-slate-900 truncate">
@@ -4325,67 +4276,17 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         onToast={onToast}
       />
 
-      {/* v7.2 Calm Floating A4 Studio Dock */}
-      {!activeSelection && !isReviewMode && (
-        <div className="no-print fixed bottom-24 inset-x-2 z-40 flex justify-center pointer-events-none">
-          <div className="pointer-events-auto glass-sheet rounded-full px-1.5 py-1.5 shadow-xl shadow-slate-900/12 border border-white/95 flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => {
-                hapticTap();
-                setShowAddSheet(true);
-              }}
-              className="btn-bouncy px-3 py-2 rounded-full bg-slate-900 text-white text-[11.5px] font-extrabold"
-            >
-              + Add
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                hapticTap();
-                setShowPolishSheet(true);
-              }}
-              className="btn-bouncy px-3 py-2 rounded-full bg-white text-slate-800 border border-slate-200/80 text-[11.5px] font-extrabold"
-            >
-              Style
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                hapticTap();
-                setShowToolsHub(true);
-              }}
-              className="btn-bouncy px-3 py-2 rounded-full bg-white text-slate-800 border border-slate-200/80 text-[11.5px] font-extrabold"
-            >
-              Tools
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                hapticTap();
-                setShowExportHub(true);
-              }}
-              className="btn-bouncy px-3.5 py-2 rounded-full bg-gradient-to-r from-emerald-500 to-sky-500 text-white text-[11.5px] font-extrabold shadow-sm"
-            >
-              Export
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                hapticTap();
-                setShowQuickFind(true);
-              }}
-              aria-label="Find any tool"
-              className="btn-bouncy w-9 h-9 rounded-full bg-slate-100 text-slate-700 border border-slate-200/80 text-xs font-extrabold flex items-center justify-center"
-            >
-              🔍
-            </button>
-          </div>
-        </div>
+      {/* v8.0 Draggable & Collapsible Liquid Glass Quick-Adjust Bar */}
+      {!activeSelection && !activeFigure && !activeStrip && !isReviewMode && (
+        <StudioQuickDock
+          fontSize={layout.fontSize || 11}
+          columns={layout.columns === 2 ? 2 : 1}
+          onChangeFontSize={(next) => updateLayout({ fontSize: next })}
+          onToggleColumns={() => updateLayout({ columns: layout.columns === 2 ? 1 : 2 })}
+          onOpenReorder={() => setShowReorder(true)}
+          onOpenAllLayout={() => setShowLayoutSheet(true)}
+          onOpenQuickFind={() => setShowQuickFind(true)}
+        />
       )}
 
       <ExportHubSheet
