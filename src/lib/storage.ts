@@ -16,6 +16,26 @@ const VAULT_KEY = 'altumpaper_vault_v1';
 const BANK_KEY = 'altumpaper_qbank_v1';
 const BLUEPRINTS_KEY = 'altumpaper_blueprints_v1';
 const CUSTOM_PRESETS_KEY = 'altumpaper_custom_presets_v1';
+const ACTIVE_DRAFT_KEY = 'altumpaper_active_draft_v1';
+
+export function saveActiveDraft(paper: ExamPaper): void {
+  try {
+    localStorage.setItem(ACTIVE_DRAFT_KEY, JSON.stringify({ ...paper, updatedAt: Date.now() }));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+export function loadActiveDraft(): ExamPaper | null {
+  try {
+    const raw = localStorage.getItem(ACTIVE_DRAFT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && Array.isArray(parsed.sections) ? (parsed as ExamPaper) : null;
+  } catch {
+    return null;
+  }
+}
 
 interface NativePrintPlugin {
   print(options: { jobName: string; landscape?: boolean }): Promise<void>;
@@ -444,4 +464,198 @@ export function getAllSubjectChips(): string[] {
     }
   }
   return out;
+}
+
+export interface FullBackupEnvelope {
+  app: 'AltumPaper';
+  backupVersion: 1;
+  exportedAt: string;
+  data: {
+    schools: SchoolPreset[];
+    vault: ExamPaper[];
+    questionBank: BankQuestion[];
+    blueprints: BlueprintTemplate[];
+    customPresets: BoardPreset[];
+    activeDraft: ExamPaper | null;
+    customSubjects: string[];
+  };
+}
+
+export interface BackupSummaryCounts {
+  booksCount: number;
+  papersCount: number;
+  schoolsCount: number;
+  questionsCount: number;
+}
+
+function countBooksInBank(bank: BankQuestion[]): number {
+  const set = new Set<string>();
+  bank.forEach((b) => {
+    set.add(`${b.className || 'General'}||${b.subject || 'General'}`);
+  });
+  return set.size;
+}
+
+export function buildFullAppBackupJson(): string {
+  const envelope: FullBackupEnvelope = {
+    app: 'AltumPaper',
+    backupVersion: 1,
+    exportedAt: new Date().toISOString(),
+    data: {
+      schools: loadSchools(),
+      vault: loadVault(),
+      questionBank: loadQuestionBank(),
+      blueprints: loadBlueprints(),
+      customPresets: loadCustomPresets(),
+      activeDraft: loadActiveDraft(),
+      customSubjects: loadCustomSubjects(),
+    },
+  };
+  return JSON.stringify(envelope, null, 2);
+}
+
+/**
+ * Bundles all AltumPaper localStorage data into a versioned JSON file and saves/downloads it.
+ */
+export async function exportFullAppBackup(): Promise<{ savedPath: string; counts: BackupSummaryCounts }> {
+  const dateStamp = new Date().toISOString().slice(0, 10);
+  const fileName = `AltumPaper_FullBackup_${dateStamp}.json`;
+  const jsonContent = buildFullAppBackupJson();
+  const parsed: FullBackupEnvelope = JSON.parse(jsonContent);
+  const counts: BackupSummaryCounts = {
+    booksCount: countBooksInBank(parsed.data.questionBank),
+    papersCount: parsed.data.vault.length,
+    schoolsCount: parsed.data.schools.length,
+    questionsCount: parsed.data.questionBank.length,
+  };
+
+  if (Capacitor.isNativePlatform()) {
+    const res = await NativePrint.saveJsonToDownloads({ fileName, jsonContent });
+    return { savedPath: res.savedPath || `Downloads/${fileName}`, counts };
+  }
+
+  const blob = new Blob([jsonContent], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  return { savedPath: fileName, counts };
+}
+
+/**
+ * Validates a backup JSON string (v1 envelope or legacy v4 flat format) before overwriting.
+ */
+export function inspectFullAppBackup(rawJson: string): {
+  valid: boolean;
+  counts?: BackupSummaryCounts;
+  error?: string;
+} {
+  try {
+    const parsed = JSON.parse(rawJson);
+    if (!parsed || typeof parsed !== 'object') {
+      return { valid: false, error: 'Backup file is empty or corrupted.' };
+    }
+    if (parsed.app && parsed.app !== 'AltumPaper') {
+      return { valid: false, error: 'This JSON file is not an AltumPaper backup.' };
+    }
+    const payload = parsed.backupVersion === 1 && parsed.data ? parsed.data : parsed;
+    const vault: ExamPaper[] = Array.isArray(payload.vault) ? payload.vault : [];
+    const bank: BankQuestion[] = Array.isArray(payload.questionBank) ? payload.questionBank : [];
+    const schools: SchoolPreset[] = Array.isArray(payload.schools) ? payload.schools : [];
+
+    if (
+      !Array.isArray(payload.vault) &&
+      !Array.isArray(payload.questionBank) &&
+      !Array.isArray(payload.schools)
+    ) {
+      return { valid: false, error: 'No AltumPaper backup data found in this file.' };
+    }
+
+    return {
+      valid: true,
+      counts: {
+        booksCount: countBooksInBank(bank),
+        papersCount: vault.length,
+        schoolsCount: schools.length,
+        questionsCount: bank.length,
+      },
+    };
+  } catch (err: any) {
+    return { valid: false, error: `Invalid JSON: ${err?.message || 'syntax error'}` };
+  }
+}
+
+/**
+ * Restores all AltumPaper data from a validated full backup JSON string.
+ */
+export function importFullAppBackup(jsonString: string): {
+  schools?: SchoolPreset[];
+  vault?: ExamPaper[];
+  questionBank?: BankQuestion[];
+  blueprints?: BlueprintTemplate[];
+  customPresets?: BoardPreset[];
+  activeDraft?: ExamPaper | null;
+  counts?: BackupSummaryCounts;
+  error?: string;
+} {
+  const check = inspectFullAppBackup(jsonString);
+  if (!check.valid) return { error: check.error };
+
+  try {
+    const parsed = JSON.parse(jsonString);
+    const payload = parsed.backupVersion === 1 && parsed.data ? parsed.data : parsed;
+
+    const schools: SchoolPreset[] =
+      Array.isArray(payload.schools) && payload.schools.length > 0
+        ? payload.schools
+        : loadSchools();
+    const vault: ExamPaper[] = Array.isArray(payload.vault) ? payload.vault : loadVault();
+    const questionBank: BankQuestion[] = Array.isArray(payload.questionBank)
+      ? payload.questionBank
+      : loadQuestionBank();
+    const blueprints: BlueprintTemplate[] =
+      Array.isArray(payload.blueprints) && payload.blueprints.length > 0
+        ? payload.blueprints
+        : loadBlueprints();
+    const customPresets: BoardPreset[] = Array.isArray(payload.customPresets)
+      ? payload.customPresets
+      : loadCustomPresets();
+    const activeDraft: ExamPaper | null =
+      payload.activeDraft && Array.isArray(payload.activeDraft.sections)
+        ? payload.activeDraft
+        : null;
+
+    saveSchools(schools);
+    saveBlueprints(blueprints);
+    saveCustomPresets(customPresets);
+    localStorage.setItem(VAULT_KEY, JSON.stringify(vault));
+    localStorage.setItem(BANK_KEY, JSON.stringify(questionBank));
+    if (activeDraft) {
+      saveActiveDraft(activeDraft);
+    }
+    if (Array.isArray(payload.customSubjects)) {
+      localStorage.setItem(CUSTOM_SUBJECTS_KEY, JSON.stringify(payload.customSubjects));
+    }
+
+    return {
+      schools,
+      vault,
+      questionBank,
+      blueprints,
+      customPresets,
+      activeDraft,
+      counts: {
+        booksCount: countBooksInBank(questionBank),
+        papersCount: vault.length,
+        schoolsCount: schools.length,
+        questionsCount: questionBank.length,
+      },
+    };
+  } catch (err: any) {
+    return { error: `Restore failed: ${err?.message || 'unexpected error'}` };
+  }
 }

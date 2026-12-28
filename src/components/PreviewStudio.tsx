@@ -22,9 +22,11 @@ import {
   FileSpreadsheet,
   Image as ImageIcon,
   KeyRound,
+  Layers,
   ListOrdered,
   Loader2,
   Maximize2,
+  Minus,
   PenLine,
   Plus,
   Presentation,
@@ -40,17 +42,23 @@ import {
   Trash2,
   Type,
   Undo2,
+  Wrench,
   X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 import { exportPagesToPDF } from '../lib/pdfExport';
 import { hapticSuccess, hapticTap, hapticWarn } from '../lib/haptics';
-import { runPreflightCheck } from '../lib/preflight';
+import { showUndoSnackbar } from '../lib/toast';
+import { autoFixPaperForPrint, hasAutoFixableIssues, runPreflightCheck } from '../lib/preflight';
 import type { PreflightIssue } from '../lib/preflight';
 import { ASSERTION_OPTIONS_EN, ASSERTION_OPTIONS_HI, READING_TIME_NOTES } from '../lib/presets';
 import { exportProjectorQuizHTML } from '../lib/quizExport';
-import { generateShuffledSet } from '../lib/shuffler';
+import {
+  generateShuffledSet,
+  shuffleAllMcqOptionsWithKeySync,
+  shuffleQuestionsInSections,
+} from '../lib/shuffler';
 import { calculatePaperMarks, calculateSectionMarks, triggerPrintPDF } from '../lib/storage';
 import {
   ExamPaper,
@@ -91,12 +99,17 @@ import { FigureStudioSheet } from './FigureStudioSheet';
 import { DEFAULT_FIGURE_LAYOUT } from '../lib/figureHelpers';
 import {
   buildFillWordBankFromSection,
+  createBlankQuestionTemplate,
+  findSwapCandidateFromBank,
   formatMarksValue,
   formatQuestionPrefix,
+  formatSectionBreakdownChip,
   formatSectionMarksFormula,
   getMcqGridClass,
+  getShortTypeLabel,
   shuffleMatchColumnB,
 } from '../lib/paperHelpers';
+import type { QuickBlankType } from '../lib/paperHelpers';
 import { sanitizeMathSvg } from '../lib/svgSanitizer';
 import { FigureBoxView, MathVisualSvg } from './MathVisualSvg';
 import { OmrSheetModal } from './OmrSheetModal';
@@ -124,6 +137,8 @@ interface PreviewStudioProps {
   onRenameReviewChapter?: (newTitle: string) => void;
   onSaveAllBatchChapters?: () => void;
   onBatchSaveSets: (shuffleOptions: boolean) => void;
+  onCloneRetest?: (paper: ExamPaper) => void;
+  saveState?: 'saved' | 'saving';
   questionBank?: import('../lib/types').BankQuestion[];
   onToast: (msg: string) => void;
 }
@@ -191,6 +206,8 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   onRenameReviewChapter,
   onSaveAllBatchChapters,
   onBatchSaveSets,
+  onCloneRetest,
+  saveState = 'saved',
   questionBank = [],
   onToast,
 }) => {
@@ -211,7 +228,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
 
   const [shuffleMcqOpts, setShuffleMcqOpts] = useState(true);
   const [isExporting, setIsExporting] = useState(false);
-  const [exportProgress, setExportProgress] = useState<string | null>(null);
+  const [exportProgress, setExportProgress] = useState<{ current: number; total: number } | null>(null);
   const [isAutoFitting, setIsAutoFitting] = useState(false);
   const [fitScale, setFitScale] = useState(0.45);
   const [zoomMul, setZoomMul] = useState(1);
@@ -221,7 +238,9 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   const pageRefs = useRef<(HTMLDivElement | null)[]>([]);
   const pageCardRefs = useRef<(HTMLDivElement | null)[]>([]);
   const [activePageIdx, setActivePageIdx] = useState(0);
-  const [compactToolbar, setCompactToolbar] = useState(false);
+  const [compactToolbar, setCompactToolbar] = useState(true);
+  const [showMarksHint, setShowMarksHint] = useState(false);
+  const pageSwipeRef = useRef<{ x: number; y: number } | null>(null);
   const [showPolishSheet, setShowPolishSheet] = useState(false);
   const [showHeaderSheet, setShowHeaderSheet] = useState(false);
   const [figureStudioTarget, setFigureStudioTarget] = useState<{ secId: string; qId: string } | null>(null);
@@ -235,6 +254,10 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   const [showAdminHub, setShowAdminHub] = useState(false);
   const [showQuickFind, setShowQuickFind] = useState(false);
   const [showAddSheet, setShowAddSheet] = useState(false);
+  const [showSectionJump, setShowSectionJump] = useState(false);
+  const [renameSectionDraft, setRenameSectionDraft] = useState<{ secId: string; title: string } | null>(null);
+  const [qSheetDragY, setQSheetDragY] = useState(0);
+  const qSheetTouchStartRef = useRef<number | null>(null);
   const [showToolsHub, setShowToolsHub] = useState(false);
   const [showExportHub, setShowExportHub] = useState(false);
   const [printablesTab, setPrintablesTab] = useState<'omr' | 'register' | 'datesheet'>('omr');
@@ -393,6 +416,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   const longLines = layout.worksheetLongLines ?? 6;
   const effectiveScale = Math.min(1.4, fitScale * zoomMul);
   const preflightIssues = useMemo(() => [...runPreflightCheck(paper), ...oversizedIssues], [paper, oversizedIssues]);
+  const canAutoFixPreflight = useMemo(() => hasAutoFixableIssues(paper), [paper]);
 
   const omrQuestionNumbers = useMemo(() => {
     const nums: number[] = [];
@@ -591,6 +615,8 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
     onSheetToggle?.(
       showLayoutSheet ||
         showHeaderSheet ||
+        showSectionJump ||
+        Boolean(renameSectionDraft) ||
         Boolean(figureStudioTarget) ||
         Boolean(wordBankEditor) ||
         showPreflight ||
@@ -602,6 +628,9 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
     );
   }, [
     showLayoutSheet,
+    showHeaderSheet,
+    showSectionJump,
+    renameSectionDraft,
     wordBankEditor,
     showPreflight,
     showReorder,
@@ -628,6 +657,130 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
     setSelectedSecId(null);
     setSelectedFigure(null);
     setInlineEditQId(null);
+    setQSheetDragY(0);
+    qSheetTouchStartRef.current = null;
+  };
+
+  const adjustQuestionMarks = (secId: string, qId: string, delta: number) => {
+    hapticTap();
+    onUpdatePaper((prev) => ({
+      ...prev,
+      sections: prev.sections.map((sec) =>
+        sec.id === secId
+          ? {
+              ...sec,
+              questions: sec.questions.map((q) => {
+                if (q.id !== qId) return q;
+                const nextMarks = Math.max(0.5, Number((q.marks + delta).toFixed(1)));
+                return { ...q, marks: nextMarks };
+              }),
+            }
+          : sec
+      ),
+    }));
+  };
+
+  const handleQuickAddTemplate = (type: QuickBlankType) => {
+    const { question: newQ, sectionTitle } = createBlankQuestionTemplate(type, meta.language);
+    let targetSecId = '';
+
+    const matchingSec = paper.sections.find((sec) =>
+      sec.questions.some((q) => q.type === type)
+    );
+
+    if (matchingSec) {
+      targetSecId = matchingSec.id;
+      onUpdatePaper((prev) => ({
+        ...prev,
+        sections: prev.sections.map((sec) =>
+          sec.id === matchingSec.id
+            ? { ...sec, questions: [...sec.questions, newQ] }
+            : sec
+        ),
+      }));
+    } else {
+      const nextLetter = String.fromCharCode(65 + paper.sections.length);
+      const newSec: QuestionSection = {
+        id: `sec-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        title: isHi ? `खण्ड ${nextLetter} — ${sectionTitle}` : `Section ${nextLetter} — ${sectionTitle}`,
+        instruction: '',
+        questions: [newQ],
+      };
+      targetSecId = newSec.id;
+      onUpdatePaper((prev) => ({
+        ...prev,
+        sections: [...prev.sections, newSec],
+      }));
+    }
+
+    hapticTap();
+    clearSelection();
+    onEditQuestion(targetSecId, newQ);
+  };
+
+  const jumpToSection = (secId: string) => {
+    const targetBlockIdx = flowBlocks.findIndex(
+      (b) => (b.kind === 'sec-header' || b.kind === 'ans-sec-header') && b.sec.id === secId
+    );
+    let pageIdx = 0;
+    if (targetBlockIdx >= 0) {
+      const foundPage = pages.findIndex((pg) => pg.includes(targetBlockIdx));
+      if (foundPage >= 0) pageIdx = foundPage;
+    }
+    setActivePageIdx(pageIdx);
+    setShowSectionJump(false);
+    hapticTap();
+
+    requestAnimationFrame(() => {
+      const pageEl = pageCardRefs.current[pageIdx];
+      const secEl = document.querySelector<HTMLElement>(`[data-sec-anchor="${secId}"]`);
+      if (secEl) {
+        secEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } else if (pageEl) {
+        pageEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
+  };
+
+  const handleFallbackSwap = (secId: string, qObj: QuestionItem) => {
+    if (onSwapFromBank) {
+      onSwapFromBank(secId, qObj);
+      return;
+    }
+    const candidate = findSwapCandidateFromBank(questionBank, qObj, paper);
+    if (!candidate) {
+      onToast(`No other unused ${getShortTypeLabel(qObj.type)} questions in Book Bank`);
+      return;
+    }
+    const prevSnapshot = paper;
+    onUpdatePaper((prev) => ({
+      ...prev,
+      sections: prev.sections.map((sec) =>
+        sec.id === secId
+          ? {
+              ...sec,
+              questions: sec.questions.map((q) => (q.id === qObj.id ? candidate.replacement : q)),
+            }
+          : sec
+      ),
+    }));
+    showUndoSnackbar(`Swapped with another ${getShortTypeLabel(qObj.type)} question`, () => {
+      hapticTap();
+      onChangePaper(prevSnapshot);
+    });
+  };
+
+  const saveSectionRename = () => {
+    if (!renameSectionDraft) return;
+    const trimmed = renameSectionDraft.title.trim();
+    if (!trimmed) {
+      onToast('Section title cannot be empty');
+      return;
+    }
+    updateSectionTitle(renameSectionDraft.secId, trimmed);
+    hapticSuccess();
+    setRenameSectionDraft(null);
+    onToast('Section renamed');
   };
 
   const updateLayout = (patch: Partial<LayoutSettings>) => {
@@ -758,6 +911,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   };
 
   const deleteQuestion = (secId: string, qId: string) => {
+    const prevPaperSnapshot = paper;
     const sections = paper.sections
       .map((sec) =>
         sec.id === secId
@@ -768,7 +922,10 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
     onChangePaper({ ...paper, sections });
     clearSelection();
     hapticWarn();
-    onToast('Question deleted (tap Undo to restore)');
+    showUndoSnackbar('Question deleted', () => {
+      hapticTap();
+      onChangePaper(prevPaperSnapshot);
+    });
   };
 
   const handleQuickAddQuestion = () => {
@@ -818,12 +975,17 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
 
   const deleteSection = (secId: string) => {
     if (paper.sections.length <= 1) return;
+    const prevPaperSnapshot = paper;
     onChangePaper({
       ...paper,
       sections: paper.sections.filter((s) => s.id !== secId),
     });
     clearSelection();
-    onToast('Section removed (tap Undo to restore)');
+    hapticWarn();
+    showUndoSnackbar('Section deleted', () => {
+      hapticTap();
+      onChangePaper(prevPaperSnapshot);
+    });
   };
 
   // Smart Target-Page Auto-Fit Solver (1P / 2P Duplex / 4P Booklet)
@@ -932,12 +1094,11 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
     if (nodes.length === 0 || isExporting) return;
     clearSelection();
     setIsExporting(true);
-    setExportProgress(`1/${nodes.length}`);
-    onToast(`Exporting ${nodes.length} A4 page(s)...`);
+    setExportProgress({ current: 1, total: nodes.length });
 
     try {
       const res = await exportPagesToPDF(nodes, getFileBaseName(), (cur, tot) => {
-        setExportProgress(`${cur}/${tot}`);
+        setExportProgress({ current: cur, total: tot });
       });
       hapticSuccess();
       onToast(`PDF saved (${nodes.length}p): ${res.savedPath}`);
@@ -1016,12 +1177,11 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
 
   const activeSelection = selectedQ
     ? (() => {
-        let gNum = 0;
         for (const sec of paper.sections) {
           for (let idx = 0; idx < sec.questions.length; idx++) {
-            gNum += 1;
-            if (sec.id === selectedQ.secId && sec.questions[idx].id === selectedQ.qId) {
-              return { sec, q: sec.questions[idx], idx, globalNum: gNum };
+            const qItem = sec.questions[idx];
+            if (sec.id === selectedQ.secId && qItem.id === selectedQ.qId) {
+              return { sec, q: qItem, idx, globalNum: qNumberMap[qItem.id] ?? idx + 1 };
             }
           }
         }
@@ -1556,7 +1716,10 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
   const renderFlowBlock = (blk: FlowBlock, isStatic: boolean) => {
     if (blk.kind === 'ans-sec-header') {
       return (
-        <div className="font-bold uppercase border-b border-black pb-0.5 mb-1 mt-1.5">
+        <div
+          data-sec-anchor={isStatic ? undefined : blk.sec.id}
+          className="font-bold uppercase border-b border-black pb-0.5 mb-1 mt-1.5"
+        >
           {blk.sec.title}
         </div>
       );
@@ -1601,18 +1764,19 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
       const isSecSelected = !isStatic && selectedSecId === sec.id;
 
       return (
-        <div className="pt-1 pb-1.5">
+        <div className="pt-1 pb-1.5" data-sec-anchor={isStatic ? undefined : sec.id}>
           <div
             onClick={(e) => {
               if (isStatic) return;
               e.stopPropagation();
+              hapticTap();
               setSelectedQ(null);
               setInlineEditQId(null);
               setSelectedSecId(isSecSelected ? null : sec.id);
             }}
             className={`border-b border-black pb-0.5 mb-1.5 rounded-t transition-colors ${
               !isStatic ? 'cursor-pointer' : ''
-            } ${isSecSelected ? 'bg-sky-50 ring-2 ring-sky-500 px-1.5 py-0.5' : ''}`}
+            } ${isSecSelected ? 'bg-sky-50 ring-2 ring-sky-500 px-1.5 py-0.5 print:bg-transparent print:ring-0 print:px-0 print:py-0' : ''}`}
           >
             <div className="flex items-center gap-2 flex-wrap">
               <span
@@ -1950,22 +2114,26 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
           if (isStatic) return;
           e.stopPropagation();
           if (isInlineEditing) return;
+          hapticTap();
           setSelectedSecId(null);
           setSelectedFigure(null);
+          setQSheetDragY(0);
           setSelectedQ(isSelected ? null : { secId: sec.id, qId: q.id });
         }}
         onDoubleClick={(e) => {
           if (isStatic) return;
           e.stopPropagation();
+          hapticTap();
           setSelectedSecId(null);
+          setQSheetDragY(0);
           setSelectedQ({ secId: sec.id, qId: q.id });
           setInlineEditQId(q.id);
         }}
         className={`q-block pb-2 rounded transition-all ${!isStatic ? 'cursor-pointer' : ''} ${
           isInlineEditing
-            ? 'ring-2 ring-emerald-500 bg-emerald-50/40 px-1.5 py-1'
+            ? 'ring-2 ring-emerald-500 bg-emerald-50/40 px-1.5 py-1 print:ring-0 print:bg-transparent print:px-0 print:py-0'
             : isSelected
-            ? 'ring-2 ring-sky-500 bg-sky-50/70 px-1.5 py-1'
+            ? 'ring-2 ring-sky-500/80 bg-sky-50/60 px-1.5 py-1 print:ring-0 print:bg-transparent print:px-0 print:py-0'
             : ''
         }`}
       >
@@ -2868,68 +3036,120 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
           </div>
         )}
 
-        <div className="glass-dock rounded-[26px] p-2.5 space-y-2">
-          {/* Row 1: Paper Identity + Marks + Undo/Redo + Collapse */}
-          <div className="flex items-center justify-between gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                hapticTap();
-                setShowHeaderSheet(true);
-              }}
-              className="btn-bouncy min-w-0 flex-1 px-3 py-1.5 rounded-full glass-nav-pill text-slate-900 text-[11px] font-extrabold flex items-center gap-1.5 text-left"
-            >
-              <PenLine className="w-3.5 h-3.5 text-sky-600 shrink-0" />
-              <span className="truncate">
-                {meta.className} • {meta.subject} • {meta.examName}
-              </span>
-            </button>
-
-            <div className="flex items-center gap-1 shrink-0">
+        <div className="glass-dock rounded-[24px] p-2 space-y-1.5">
+          {/* Row 1: Calm Compact Status & Primary Actions */}
+          <div className="flex items-center justify-between gap-1">
+            <div className="flex items-center gap-1 min-w-0">
               <button
                 type="button"
                 onClick={() => {
                   hapticTap();
-                  if (marksDiff !== 0) updateMetaField('maxMarks', actualMarks);
+                  if (marksDiff !== 0) setShowMarksHint((v) => !v);
                   else setShowPreflight(true);
                 }}
-                title={marksDiff !== 0 ? 'Tap to sync Max Marks' : 'Pre-Flight Check'}
-                className={`btn-bouncy px-2.5 py-1.5 rounded-full text-[11px] font-extrabold flex items-center gap-1 border ${
+                title={marksDiff !== 0 ? 'Tap for marks mismatch tip' : 'Marks balanced'}
+                className={`btn-bouncy shrink-0 px-2 py-1.5 rounded-full text-[10.5px] font-extrabold flex items-center gap-1 border ${
                   marksDiff === 0
                     ? 'bg-emerald-500/15 text-emerald-800 border-emerald-300/70'
                     : 'bg-amber-500/20 text-amber-900 border-amber-300/80'
                 }`}
               >
-                {marksDiff === 0 ? (
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                ) : (
-                  <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
-                )}
-                {actualMarks}/{meta.maxMarks}m
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                    marksDiff === 0 ? 'bg-emerald-500' : 'bg-amber-500'
+                  }`}
+                />
+                <span>
+                  {actualMarks}/{meta.maxMarks}m
+                </span>
               </button>
 
-              {!compactToolbar && (
-                <>
-                  <button
-                    type="button"
-                    disabled={!canUndo}
-                    onClick={onUndo}
-                    title="Undo"
-                    className="btn-bouncy p-1.5 rounded-full glass-pill text-slate-700 disabled:opacity-30"
-                  >
-                    <Undo2 className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!canRedo}
-                    onClick={onRedo}
-                    title="Redo"
-                    className="btn-bouncy p-1.5 rounded-full glass-pill text-slate-700 disabled:opacity-30"
-                  >
-                    <Redo2 className="w-3.5 h-3.5" />
-                  </button>
-                </>
-              )}
+              <button
+                type="button"
+                onClick={() => {
+                  hapticTap();
+                  setShowPreflight(true);
+                }}
+                title="Pre-Flight Check"
+                aria-label="Pre-Flight Check"
+                className="btn-bouncy relative w-8 h-8 rounded-full glass-pill text-slate-700 flex items-center justify-center shrink-0"
+              >
+                <ShieldCheck
+                  className={`w-3.5 h-3.5 ${
+                    preflightIssues.length > 0 ? 'text-rose-500' : 'text-emerald-600'
+                  }`}
+                />
+                {preflightIssues.length > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 min-w-[15px] h-[15px] px-1 rounded-full bg-rose-500 text-white text-[9px] font-extrabold flex items-center justify-center leading-none shadow-sm">
+                    {preflightIssues.length}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                disabled={!canUndo}
+                onClick={() => {
+                  hapticTap();
+                  onUndo();
+                }}
+                title="Undo"
+                aria-label="Undo"
+                className="btn-bouncy w-8 h-8 rounded-full glass-pill text-slate-700 disabled:opacity-30 flex items-center justify-center shrink-0"
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                disabled={!canRedo}
+                onClick={() => {
+                  hapticTap();
+                  onRedo();
+                }}
+                title="Redo"
+                aria-label="Redo"
+                className="btn-bouncy w-8 h-8 rounded-full glass-pill text-slate-700 disabled:opacity-30 flex items-center justify-center shrink-0"
+              >
+                <Redo2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1 min-w-0 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  hapticTap();
+                  setShowHeaderSheet(true);
+                }}
+                title={`${meta.className} • ${meta.subject} • ${meta.examName}`}
+                className="btn-bouncy px-2.5 h-8 rounded-full glass-nav-pill text-slate-900 text-[10.5px] font-extrabold flex items-center gap-1 max-w-[110px]"
+              >
+                <PenLine className="w-3 h-3 text-sky-600 shrink-0" />
+                <span className="truncate">{meta.subject}</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={isExporting}
+                onClick={() => {
+                  hapticTap();
+                  setShowExportHub(true);
+                }}
+                className="btn-bouncy px-2.5 h-8 rounded-full bg-gradient-to-r from-emerald-500 to-sky-500 disabled:opacity-60 text-white text-[10.5px] font-extrabold shadow-sm shadow-sky-500/25 flex items-center gap-1 shrink-0"
+              >
+                {isExporting ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <Download className="w-3 h-3" />
+                )}
+                <span>
+                  {isExporting && exportProgress
+                    ? `${exportProgress.current}/${exportProgress.total}`
+                    : isExporting
+                    ? '...'
+                    : `PDF (${totalDisplayPages}p)`}
+                </span>
+              </button>
 
               <button
                 type="button"
@@ -2937,11 +3157,12 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                   hapticTap();
                   setCompactToolbar((v) => !v);
                 }}
-                title={compactToolbar ? 'Expand Studio controls' : 'Compact Studio controls'}
-                className="btn-bouncy p-1.5 rounded-full glass-pill text-slate-700"
+                title={compactToolbar ? 'More Studio options' : 'Hide extra options'}
+                aria-label="Toggle Studio options"
+                className="btn-bouncy w-8 h-8 rounded-full glass-pill text-slate-700 flex items-center justify-center shrink-0"
               >
                 {compactToolbar ? (
-                  <ChevronDown className="w-3.5 h-3.5" />
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
                 ) : (
                   <ChevronUp className="w-3.5 h-3.5" />
                 )}
@@ -2949,18 +3170,17 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
             </div>
           </div>
 
-          {/* Row 2: 4 Human-First Studio Hubs (+ Add | Design | Tools | Export) */}
-          <div className="grid grid-cols-4 gap-1.5">
+          {/* Row 2: Slim Single-Row Quick-Action Strip */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 px-0.5 text-[10.5px]">
             <button
               type="button"
               onClick={() => {
                 hapticTap();
                 setShowAddSheet(true);
               }}
-              className="btn-bouncy py-2 rounded-2xl glass-nav-pill text-slate-900 text-[11px] font-extrabold flex items-center justify-center gap-1"
+              className="btn-bouncy shrink-0 px-2.5 py-1 rounded-full glass-nav-pill text-slate-900 font-extrabold flex items-center gap-1"
             >
-              <Plus className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Add</span>
+              <Plus className="w-3 h-3 text-emerald-600" /> Add
             </button>
 
             <button
@@ -2969,10 +3189,9 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                 hapticTap();
                 setShowPolishSheet(true);
               }}
-              className="btn-bouncy py-2 rounded-2xl glass-nav-pill text-slate-900 text-[11px] font-extrabold flex items-center justify-center gap-1"
+              className="btn-bouncy shrink-0 px-2.5 py-1 rounded-full glass-nav-pill text-slate-900 font-extrabold flex items-center gap-1"
             >
-              <Sparkles className="w-3.5 h-3.5 text-pink-500" />
-              <span>Design</span>
+              <Sparkles className="w-3 h-3 text-pink-500" /> Style
             </button>
 
             <button
@@ -2981,33 +3200,165 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                 hapticTap();
                 setShowToolsHub(true);
               }}
-              className="btn-bouncy py-2 rounded-2xl glass-nav-pill text-slate-900 text-[11px] font-extrabold flex items-center justify-center gap-1"
+              className="btn-bouncy shrink-0 px-2.5 py-1 rounded-full glass-nav-pill text-slate-900 font-extrabold flex items-center gap-1"
             >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-sky-600" />
-              <span>Tools</span>
+              <Wrench className="w-3 h-3 text-sky-600" /> Tools
+            </button>
+
+            <span
+              className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-full bg-white/75 border border-white text-[10px] font-bold text-slate-600"
+              title={saveState === 'saving' ? 'Saving draft locally...' : 'Draft saved on device'}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  saveState === 'saving' ? 'bg-amber-500 animate-pulse' : 'bg-emerald-500'
+                }`}
+              />
+              {saveState === 'saving' ? 'Saving...' : 'Saved'}
+            </span>
+
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap();
+                updateLayout({ showAnswerKey: !layout.showAnswerKey });
+              }}
+              className={`btn-bouncy shrink-0 px-2.5 py-1 rounded-full font-extrabold flex items-center gap-1 border ${
+                layout.showAnswerKey
+                  ? 'bg-amber-500 text-white border-amber-500 shadow-sm'
+                  : 'glass-pill text-slate-800 border-white/80'
+              }`}
+            >
+              <KeyRound className="w-3 h-3" /> Key
             </button>
 
             <button
               type="button"
-              disabled={isExporting}
               onClick={() => {
                 hapticTap();
-                setShowExportHub(true);
+                setShowReorder(true);
               }}
-              className="btn-bouncy py-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-sky-500 disabled:opacity-60 text-white text-[11px] font-extrabold shadow-md shadow-sky-500/25 flex items-center justify-center gap-1"
+              className="btn-bouncy shrink-0 px-2.5 py-1 rounded-full glass-pill text-slate-800 font-extrabold flex items-center gap-1"
             >
-              {isExporting ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Download className="w-3.5 h-3.5" />
-              )}
-              <span>{isExporting ? `${exportProgress || '...'}` : `Export`}</span>
+              <ListOrdered className="w-3 h-3 text-sky-600" /> Order
             </button>
+
+            {paper.sections.length >= 2 && !layout.twoUp && (
+              <button
+                type="button"
+                onClick={() => {
+                  hapticTap();
+                  setShowSectionJump((v) => !v);
+                }}
+                className={`btn-bouncy shrink-0 px-2.5 py-1 rounded-full font-extrabold flex items-center gap-1 border ${
+                  showSectionJump
+                    ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                    : 'glass-pill text-slate-800 border-white/80'
+                }`}
+              >
+                <Layers className="w-3 h-3 text-emerald-600" /> Sections
+              </button>
+            )}
+
+            {!layout.twoUp && (
+              <div className="shrink-0 flex items-center gap-0.5 pl-1 border-l border-slate-300/60">
+                <span className="text-[10px] font-extrabold text-slate-500 mr-0.5 flex items-center gap-0.5">
+                  {isAutoFitting && <Loader2 className="w-2.5 h-2.5 animate-spin text-sky-500" />}
+                  Fit:
+                </span>
+                {([1, 2, 4] as const).map((tp) => (
+                  <button
+                    key={tp}
+                    type="button"
+                    disabled={isAutoFitting}
+                    onClick={() => handleAutoFit(tp)}
+                    className={`btn-bouncy px-2 py-1 rounded-full text-[10px] font-extrabold border ${
+                      pages.length === tp
+                        ? 'bg-emerald-500 text-white border-emerald-500 shadow-sm'
+                        : 'glass-pill text-slate-700 border-white/80'
+                    }`}
+                  >
+                    {tp}P
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="shrink-0 flex items-center gap-0.5 pl-1 border-l border-slate-300/60">
+              <button
+                type="button"
+                aria-label="Zoom out"
+                onClick={() => {
+                  hapticTap();
+                  setZoomMul((z) => Math.max(0.85, Number((z - 0.15).toFixed(2))));
+                }}
+                className="btn-bouncy w-7 h-7 rounded-full glass-pill text-slate-700 flex items-center justify-center"
+              >
+                <ZoomOut className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                title="Tap to snap back to Fit-to-Width (100%)"
+                onClick={() => {
+                  hapticTap();
+                  setZoomMul(1);
+                }}
+                className={`btn-bouncy px-1.5 py-1 rounded-full text-[10px] font-extrabold min-w-[40px] text-center ${
+                  Math.abs(zoomMul - 1) > 0.01
+                    ? 'bg-sky-100 text-sky-800'
+                    : 'text-slate-700'
+                }`}
+              >
+                {Math.round(zoomMul * 100)}%
+              </button>
+              <button
+                type="button"
+                aria-label="Zoom in"
+                onClick={() => {
+                  hapticTap();
+                  setZoomMul((z) => Math.min(1.6, Number((z + 0.15).toFixed(2))));
+                }}
+                className="btn-bouncy w-7 h-7 rounded-full glass-pill text-slate-700 flex items-center justify-center"
+              >
+                <ZoomIn className="w-3 h-3" />
+              </button>
+            </div>
           </div>
 
-          {/* Expandable Row 3: Finger-Draggable Student/Key Switcher + Fit & Zoom */}
+          {/* Plain-English Marks Mismatch Popover Hint */}
+          {showMarksHint && marksDiff !== 0 && (
+            <div className="rounded-2xl bg-amber-50/95 border border-amber-200 px-3 py-2 flex items-center justify-between gap-2 text-[10.5px] font-bold text-amber-900">
+              <span className="leading-snug">
+                {Math.abs(marksDiff)}m {marksDiff < 0 ? 'short of' : 'over'} {meta.maxMarks}m
+                target — tap any question&apos;s marks or open Style to adjust.
+              </span>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticSuccess();
+                    updateMetaField('maxMarks', actualMarks);
+                    setShowMarksHint(false);
+                  }}
+                  className="btn-bouncy px-2.5 py-1 rounded-xl bg-amber-600 text-white text-[10px] font-extrabold"
+                >
+                  Sync {actualMarks}m
+                </button>
+                <button
+                  type="button"
+                  aria-label="Close marks hint"
+                  onClick={() => setShowMarksHint(false)}
+                  className="w-6 h-6 rounded-full text-amber-700 flex items-center justify-center"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Optional Expanded Paper Mode Switcher */}
           {!compactToolbar && (
-            <>
+            <div className="pt-1 border-t border-white/50">
               <LiquidSegment
                 options={[
                   { id: 'paper', label: `Student Paper (${totalDisplayPages}p)` },
@@ -3021,76 +3372,22 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                 onChange={(mode) => updateLayout({ showAnswerKey: mode === 'key' })}
                 size="sm"
               />
-
-              <div className="flex items-center justify-between pt-0.5 px-0.5 text-[11px] text-slate-600">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  {!layout.twoUp ? (
-                    <div className="flex items-center gap-1">
-                      <span className="text-[10px] font-extrabold text-slate-500 flex items-center gap-0.5 mr-0.5">
-                        {isAutoFitting ? (
-                          <Loader2 className="w-3 h-3 animate-spin text-sky-500" />
-                        ) : (
-                          <Sparkles className="w-3 h-3 text-sky-500" />
-                        )}
-                        Fit:
-                      </span>
-                      {([1, 2, 4] as const).map((tp) => (
-                        <button
-                          key={tp}
-                          type="button"
-                          disabled={isAutoFitting}
-                          onClick={() => handleAutoFit(tp)}
-                          className={`btn-bouncy px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
-                            pages.length === tp
-                              ? 'bg-emerald-500 text-white border-emerald-500 shadow-sm'
-                              : 'glass-pill text-slate-700 border-white/80'
-                          }`}
-                        >
-                          {tp}P
-                        </button>
-                      ))}
-                    </div>
-                  ) : (
-                    <span className="truncate font-bold text-sky-700">2-Up Half-Page Mode</span>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setZoomMul((z) => Math.max(0.85, Number((z - 0.15).toFixed(2))))}
-                    className="p-1.5 rounded-xl bg-white border border-slate-200 text-slate-600"
-                  >
-                    <ZoomOut className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setZoomMul(1)}
-                    className="px-1.5 font-bold text-slate-700 text-xs"
-                  >
-                    {Math.round(zoomMul * 100)}%
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setZoomMul((z) => Math.min(1.6, Number((z + 0.15).toFixed(2))))}
-                    className="p-1.5 rounded-xl bg-white border border-slate-200 text-slate-600"
-                  >
-                    <ZoomIn className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            </>
+            </div>
           )}
         </div>
 
-        {/* Sticky Page Jumper Bar */}
+        {/* Sticky Page Switcher Bar */}
         {totalDisplayPages > 1 && !layout.twoUp && (
           <div className="glass-pill rounded-full px-2 py-1 flex items-center gap-1.5 shadow-md">
             <button
               type="button"
               disabled={activePageIdx <= 0}
-              onClick={() => jumpToPage(activePageIdx - 1)}
-              className="btn-bouncy p-1 rounded-full bg-white text-slate-700 disabled:opacity-30 shrink-0"
+              onClick={() => {
+                hapticTap();
+                jumpToPage(activePageIdx - 1);
+              }}
+              aria-label="Previous page"
+              className="btn-bouncy w-7 h-7 rounded-full bg-white text-slate-700 disabled:opacity-30 flex items-center justify-center shrink-0"
             >
               <ChevronLeft className="w-3.5 h-3.5" />
             </button>
@@ -3102,7 +3399,10 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                   <button
                     key={idx}
                     type="button"
-                    onClick={() => jumpToPage(idx)}
+                    onClick={() => {
+                      hapticTap();
+                      jumpToPage(idx);
+                    }}
                     className={`btn-bouncy shrink-0 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold transition-colors ${
                       activePageIdx === idx
                         ? 'bg-slate-900 text-white shadow-sm'
@@ -3115,11 +3415,19 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               })}
             </div>
 
+            <span className="shrink-0 text-[10px] font-extrabold text-slate-500 px-1 whitespace-nowrap">
+              {activePageIdx + 1}/{totalDisplayPages}
+            </span>
+
             <button
               type="button"
               disabled={activePageIdx >= totalDisplayPages - 1}
-              onClick={() => jumpToPage(activePageIdx + 1)}
-              className="btn-bouncy p-1 rounded-full bg-white text-slate-700 disabled:opacity-30 shrink-0"
+              onClick={() => {
+                hapticTap();
+                jumpToPage(activePageIdx + 1);
+              }}
+              aria-label="Next page"
+              className="btn-bouncy w-7 h-7 rounded-full bg-white text-slate-700 disabled:opacity-30 flex items-center justify-center shrink-0"
             >
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
@@ -3127,116 +3435,347 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         )}
       </div>
 
-      {/* Stacked Physical A4 Page Cards (1:1 with PDF) */}
+      {/* Stacked Physical A4 Page Cards (1:1 with PDF) with Safe Horizontal Pan & Swipe Paging */}
       <div
         ref={containerRef}
         id="print-root"
-        className="w-full overflow-x-auto flex flex-col items-center gap-5 py-1"
+        onTouchStart={(e) => {
+          if (zoomMul > 1.02 || totalDisplayPages <= 1 || layout.twoUp || e.touches.length !== 1) {
+            pageSwipeRef.current = null;
+            return;
+          }
+          pageSwipeRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        }}
+        onTouchEnd={(e) => {
+          const start = pageSwipeRef.current;
+          pageSwipeRef.current = null;
+          if (!start || e.changedTouches.length !== 1) return;
+          const dx = e.changedTouches[0].clientX - start.x;
+          const dy = e.changedTouches[0].clientY - start.y;
+          if (Math.abs(dx) > 60 && Math.abs(dy) < 30) {
+            const target = dx < 0 ? activePageIdx + 1 : activePageIdx - 1;
+            if (target >= 0 && target < totalDisplayPages) {
+              hapticTap();
+              jumpToPage(target);
+            }
+          }
+        }}
+        className="w-full overflow-x-auto py-1"
+        style={{
+          paddingBottom: 'calc(9rem + env(safe-area-inset-bottom))',
+        }}
       >
-        {pages.map((blockIndices, pIdx) =>
-          renderSingleA4Page(blockIndices, pIdx, totalDisplayPages)
-        )}
-        {hasRoughWorkPage && renderRoughWorkPage(pages.length, totalDisplayPages)}
+        <div className="min-w-fit mx-auto flex flex-col items-center gap-5 px-2">
+          {paper.sections.reduce((acc, s) => acc + s.questions.length, 0) === 0 ? (
+            <div className="no-print liquid-surface rounded-[28px] p-6 max-w-sm w-full text-center space-y-3 my-4">
+              <div className="w-12 h-12 rounded-2xl bg-sky-50 text-sky-600 flex items-center justify-center mx-auto">
+                <FilePlus2 className="w-6 h-6" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-sm font-extrabold text-slate-900">No Questions in Paper Yet</h3>
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  Add a blank question or insert a diagram to start composing your monochrome A4 sheet.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  hapticTap();
+                  setShowAddSheet(true);
+                }}
+                className="btn-bouncy px-5 py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm"
+              >
+                <Plus className="w-4 h-4" /> Add First Question
+              </button>
+            </div>
+          ) : (
+            <>
+              {pages.map((blockIndices, pIdx) =>
+                renderSingleA4Page(blockIndices, pIdx, totalDisplayPages)
+              )}
+              {hasRoughWorkPage && renderRoughWorkPage(pages.length, totalDisplayPages)}
+            </>
+          )}
 
-        {!layout.showAnswerKey && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              addSection();
-            }}
-            className="no-print btn-bouncy px-5 py-2.5 rounded-full glass-pill text-sky-700 text-xs font-extrabold flex items-center gap-1.5 shadow-sm"
-          >
-            <FilePlus2 className="w-4 h-4" /> Add New Section
-          </button>
-        )}
+          {!layout.showAnswerKey && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                addSection();
+              }}
+              className="no-print btn-bouncy px-5 py-2.5 rounded-full glass-pill text-sky-700 text-xs font-extrabold flex items-center gap-1.5 shadow-sm"
+            >
+              <FilePlus2 className="w-4 h-4" /> Add New Section
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* ===== FULL-WIDTH THUMB-FRIENDLY QUESTION ACTION DOCK ===== */}
+      {/* ===== QUESTION QUICK-ACTION BOTTOM SHEET (Swipe-down to dismiss) ===== */}
       {activeSelection && (
         <div
           onClick={(e) => e.stopPropagation()}
-          className="no-print fixed inset-x-3 z-50 flex justify-center pointer-events-none" style={{ bottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
+          className="no-print fixed inset-x-3 z-50 flex justify-center pointer-events-none"
+          style={{ bottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
         >
-          <div className="w-full max-w-lg glass-dock rounded-[28px] p-3 space-y-2.5 shadow-2xl pointer-events-auto animate-sheet-up">
-            <div className="flex items-center justify-between gap-2 px-1">
+          <div
+            onTouchStart={(e) => {
+              if (e.touches.length !== 1) return;
+              const tgt = e.target as HTMLElement;
+              if (tgt.tagName === 'BUTTON' || tgt.tagName === 'INPUT') {
+                qSheetTouchStartRef.current = null;
+                return;
+              }
+              qSheetTouchStartRef.current = e.touches[0].clientY;
+            }}
+            onTouchMove={(e) => {
+              if (qSheetTouchStartRef.current === null || e.touches.length !== 1) return;
+              const dy = e.touches[0].clientY - qSheetTouchStartRef.current;
+              if (dy > 0) setQSheetDragY(dy);
+            }}
+            onTouchEnd={() => {
+              if (qSheetDragY > 70) {
+                hapticTap();
+                clearSelection();
+              } else {
+                setQSheetDragY(0);
+              }
+              qSheetTouchStartRef.current = null;
+            }}
+            style={{
+              transform: qSheetDragY > 0 ? `translateY(${qSheetDragY}px)` : undefined,
+              transition: qSheetTouchStartRef.current !== null ? 'none' : 'transform 180ms ease-out',
+            }}
+            className="w-full max-w-lg glass-dock rounded-[28px] p-3 space-y-2.5 shadow-2xl pointer-events-auto animate-sheet-up max-h-[65vh] overflow-y-auto"
+          >
+            {/* Swipe Handle */}
+            <div className="w-10 h-1 rounded-full bg-slate-400/50 mx-auto -mt-0.5 mb-0.5" />
+
+            {/* Top Header Row: Q Badge + Inline Marks Stepper + Move Up/Down + Close */}
+            <div className="flex items-center justify-between gap-2 px-0.5">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="px-2.5 py-0.5 rounded-full bg-slate-900 text-white text-xs font-extrabold shrink-0">
-                  Q{activeSelection.globalNum}
+                  {formatQuestionPrefix(
+                    activeSelection.globalNum,
+                    paper.meta.language,
+                    paper.layout.qPrefixStyle
+                  ).replace(/\.$/, '')}
                 </span>
-                <span className="text-xs font-bold text-slate-600 truncate">
-                  {activeSelection.q.type.toUpperCase()} • {activeSelection.q.marks}m
+                <span className="text-[11px] font-bold text-slate-500 truncate">
+                  {getShortTypeLabel(activeSelection.q.type)}
                 </span>
+
+                {/* Inline Marks Stepper */}
+                <div className="flex items-center bg-white/95 rounded-full border border-slate-200 p-0.5 shadow-xs shrink-0">
+                  <button
+                    type="button"
+                    aria-label="Decrease marks"
+                    onClick={() => adjustQuestionMarks(activeSelection.sec.id, activeSelection.q.id, -0.5)}
+                    className="btn-bouncy w-6 h-6 rounded-full bg-slate-100 text-slate-700 flex items-center justify-center"
+                  >
+                    <Minus className="w-3 h-3" />
+                  </button>
+                  <span className="px-1.5 text-[11px] font-extrabold text-emerald-700 min-w-[28px] text-center">
+                    {formatMarksValue(activeSelection.q.marks)}m
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Increase marks"
+                    onClick={() => adjustQuestionMarks(activeSelection.sec.id, activeSelection.q.id, 0.5)}
+                    className="btn-bouncy w-6 h-6 rounded-full bg-slate-100 text-slate-700 flex items-center justify-center"
+                  >
+                    <Plus className="w-3 h-3" />
+                  </button>
+                </div>
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
                   disabled={activeSelection.idx === 0}
-                  onClick={() => moveQuestion(activeSelection.sec.id, activeSelection.q.id, -1)}
-                  className="btn-bouncy p-2 rounded-xl bg-white border border-slate-200 text-slate-700 disabled:opacity-30"
+                  onClick={() => {
+                    hapticTap();
+                    moveQuestion(activeSelection.sec.id, activeSelection.q.id, -1);
+                  }}
+                  className="btn-bouncy w-8 h-8 rounded-xl bg-white border border-slate-200 text-slate-700 disabled:opacity-30 flex items-center justify-center"
                   title="Move Up"
+                  aria-label="Move Up"
                 >
                   <ArrowUp className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
                   disabled={activeSelection.idx === activeSelection.sec.questions.length - 1}
-                  onClick={() => moveQuestion(activeSelection.sec.id, activeSelection.q.id, 1)}
-                  className="btn-bouncy p-2 rounded-xl bg-white border border-slate-200 text-slate-700 disabled:opacity-30"
+                  onClick={() => {
+                    hapticTap();
+                    moveQuestion(activeSelection.sec.id, activeSelection.q.id, 1);
+                  }}
+                  className="btn-bouncy w-8 h-8 rounded-xl bg-white border border-slate-200 text-slate-700 disabled:opacity-30 flex items-center justify-center"
                   title="Move Down"
+                  aria-label="Move Down"
                 >
                   <ArrowDown className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
-                  onClick={clearSelection}
-                  className="btn-bouncy p-2 rounded-xl bg-slate-100 text-slate-600"
+                  onClick={() => {
+                    hapticTap();
+                    clearSelection();
+                  }}
+                  className="btn-bouncy w-8 h-8 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center"
                   title="Close"
+                  aria-label="Close"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            {/* Primary Thumb-Friendly Actions: Edit, Swap, Duplicate, Delete */}
+            <div className="grid grid-cols-4 gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  hapticTap();
+                  const sId = activeSelection.sec.id;
+                  const qObj = activeSelection.q;
+                  clearSelection();
+                  onEditQuestion(sId, qObj);
+                }}
+                className="btn-bouncy py-2.5 rounded-2xl bg-sky-500 text-white text-[11px] font-extrabold flex flex-col items-center justify-center gap-1 shadow-sm"
+              >
+                <Edit3 className="w-4 h-4" />
+                <span>Edit</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={isReviewMode}
+                onClick={() => {
+                  hapticTap();
+                  const sId = activeSelection.sec.id;
+                  const qObj = activeSelection.q;
+                  clearSelection();
+                  handleFallbackSwap(sId, qObj);
+                }}
+                className="btn-bouncy py-2.5 rounded-2xl bg-indigo-500 text-white text-[11px] font-extrabold flex flex-col items-center justify-center gap-1 shadow-sm disabled:opacity-40"
+              >
+                <Shuffle className="w-4 h-4" />
+                <span>Swap</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  hapticSuccess();
+                  const sId = activeSelection.sec.id;
+                  const qObj = activeSelection.q;
+                  const cloned: QuestionItem = {
+                    ...JSON.parse(JSON.stringify(qObj)),
+                    id: `q-clone-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                  };
+                  onUpdatePaper((prev) => ({
+                    ...prev,
+                    sections: prev.sections.map((s) => {
+                      if (s.id !== sId) return s;
+                      const idx = s.questions.findIndex((x) => x.id === qObj.id);
+                      const nextQs = [...s.questions];
+                      nextQs.splice(idx >= 0 ? idx + 1 : nextQs.length, 0, cloned);
+                      return { ...s, questions: nextQs };
+                    }),
+                  }));
+                  clearSelection();
+                  onToast('Duplicated question right below');
+                }}
+                className="btn-bouncy py-2.5 rounded-2xl bg-white border border-slate-200 text-slate-800 text-[11px] font-extrabold flex flex-col items-center justify-center gap-1"
+              >
+                <Copy className="w-4 h-4 text-indigo-600" />
+                <span>Duplicate</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => deleteQuestion(activeSelection.sec.id, activeSelection.q.id)}
+                className="btn-bouncy py-2.5 rounded-2xl bg-rose-500 text-white text-[11px] font-extrabold flex flex-col items-center justify-center gap-1 shadow-sm"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>Delete</span>
+              </button>
+            </div>
+
+            {/* Secondary Row: Type Live + Figure Studio + Save to Bank */}
+            <div className="grid grid-cols-3 gap-1.5">
               {inlineEditQId === activeSelection.q.id ? (
                 <button
                   type="button"
                   onClick={() => setInlineEditQId(null)}
-                  className="btn-bouncy py-2.5 rounded-2xl bg-emerald-600 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm"
+                  className="btn-bouncy py-2 rounded-xl bg-emerald-600 text-white text-[10.5px] font-extrabold flex items-center justify-center gap-1 shadow-sm"
                 >
-                  <Check className="w-4 h-4" /> Done
+                  <Check className="w-3.5 h-3.5" /> Done Typing
                 </button>
               ) : (
                 <button
                   type="button"
-                  onClick={() => setInlineEditQId(activeSelection.q.id)}
-                  className="btn-bouncy py-2.5 rounded-2xl bg-emerald-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm"
+                  onClick={() => {
+                    hapticTap();
+                    setInlineEditQId(activeSelection.q.id);
+                  }}
+                  className="btn-bouncy py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10.5px] font-extrabold flex items-center justify-center gap-1"
                 >
-                  <Type className="w-4 h-4" /> Type Live
+                  <Type className="w-3.5 h-3.5" /> Type Live
                 </button>
               )}
 
               <button
                 type="button"
                 onClick={() => {
+                  hapticTap();
                   const sId = activeSelection.sec.id;
-                  const qObj = activeSelection.q;
+                  const qId = activeSelection.q.id;
                   clearSelection();
-                  onEditQuestion(sId, qObj);
+                  setSelectedStripQ(null);
+                  setFigureStudioTarget({ secId: sId, qId });
                 }}
-                className="btn-bouncy py-2.5 rounded-2xl bg-sky-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm"
+                className="btn-bouncy py-2 rounded-xl bg-sky-50 border border-sky-200 text-sky-800 text-[10.5px] font-extrabold flex items-center justify-center gap-1"
               >
-                <Edit3 className="w-4 h-4" /> Full Edit
+                <Columns2 className="w-3.5 h-3.5" /> Figures
               </button>
 
               <button
                 type="button"
-                onClick={() => deleteQuestion(activeSelection.sec.id, activeSelection.q.id)}
-                className="btn-bouncy py-2.5 rounded-2xl bg-rose-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm"
+                onClick={() => {
+                  hapticSuccess();
+                  if (isReviewMode && onSaveQuestionToChapter) {
+                    onSaveQuestionToChapter(activeSelection.sec.id, activeSelection.q);
+                  } else {
+                    onSaveToBank(activeSelection.q);
+                  }
+                  clearSelection();
+                }}
+                className={`btn-bouncy py-2 rounded-xl text-[10.5px] font-extrabold flex items-center justify-center gap-1 border ${
+                  isReviewMode
+                    ? activeSelection.q.bankId
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                      : 'bg-emerald-500 border-emerald-500 text-white'
+                    : 'bg-white border-slate-200 text-slate-700'
+                }`}
               >
-                <Trash2 className="w-4 h-4" /> Delete
+                <Bookmark
+                  className={`w-3.5 h-3.5 ${
+                    isReviewMode
+                      ? activeSelection.q.bankId
+                        ? 'text-emerald-600'
+                        : 'text-white'
+                      : 'text-amber-500'
+                  }`}
+                />
+                {isReviewMode
+                  ? activeSelection.q.bankId
+                    ? 'Update'
+                    : 'Save Ch.'
+                  : 'Save Bank'}
               </button>
             </div>
 
@@ -3273,30 +3812,7 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               </button>
             )}
 
-                        {/* v7.8.0 1-Tap Figure & Placement Studio Button */}
-            <button
-              type="button"
-              onClick={() => {
-                hapticTap();
-                const sId = activeSelection.sec.id;
-                const qId = activeSelection.q.id;
-                clearSelection();
-                setSelectedStripQ(null);
-                setFigureStudioTarget({ secId: sId, qId });
-              }}
-              className="btn-bouncy w-full py-2.5 rounded-2xl bg-gradient-to-r from-sky-500 via-indigo-500 to-pink-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm"
-            >
-              <Columns2 className="w-4 h-4 shrink-0" />
-              {(activeSelection.q.figures?.length || 0) > 0 ||
-              activeSelection.q.diagram ||
-              activeSelection.q.svgCode ||
-              activeSelection.q.mathVisual ||
-              activeSelection.q.figureBox
-                ? `Figure Studio (${activeSelection.q.figures?.length || 1} Fig • Split / Side-by-Side)`
-                : '+ Figure Studio (Shapes • Photo Ink • SVG • Split)'}
-            </button>
-
-            {/* v7.0 Pro Editor Row: Formula Bar, Blank-Maker & 4:3 Diagram */}
+            {/* Quick Tools Row: Formula, Blank, Annotate Diagram */}
             <div className="grid grid-cols-3 gap-1.5">
               <button
                 type="button"
@@ -3310,9 +3826,9 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                   clearSelection();
                   setFormulaTarget(target);
                 }}
-                className="btn-bouncy py-2 px-1.5 rounded-xl bg-sky-50 border border-sky-200 text-sky-900 text-[10.5px] font-extrabold text-center"
+                className="btn-bouncy py-1.5 px-1.5 rounded-xl bg-white/90 border border-slate-200 text-slate-700 text-[10.5px] font-bold text-center"
               >
-                ∑ Formula
+                Formula
               </button>
               <button
                 type="button"
@@ -3326,120 +3842,22 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                   clearSelection();
                   setFormulaTarget(target);
                 }}
-                className="btn-bouncy py-2 px-1.5 rounded-xl bg-pink-50 border border-pink-200 text-pink-900 text-[10.5px] font-extrabold text-center"
+                className="btn-bouncy py-1.5 px-1.5 rounded-xl bg-white/90 border border-slate-200 text-slate-700 text-[10.5px] font-bold text-center"
               >
-                ___ Blank
+                Make Blank
               </button>
               <button
                 type="button"
                 onClick={() => {
                   hapticTap();
-                  const target = {
-                    secId: activeSelection.sec.id,
-                    qId: activeSelection.q.id,
-                    dataUrl: activeSelection.q.annotatedDiagram?.dataUrl,
-                    caption: activeSelection.q.annotatedDiagram?.caption,
-                  };
-                  clearSelection();
-                  setDiagramTarget(target);
-                }}
-                className="btn-bouncy py-2 px-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-[10.5px] font-extrabold text-center"
-              >
-                ✎ Diagram
-              </button>
-            </div>
-
-                        <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => {
                   const sId = activeSelection.sec.id;
                   const qObj = activeSelection.q;
                   clearSelection();
                   onQuickDiagram(sId, qObj);
                 }}
-                className="btn-bouncy py-2 rounded-2xl bg-white border border-slate-200 text-slate-700 text-[11px] font-bold flex items-center justify-center gap-1"
+                className="btn-bouncy py-1.5 px-1.5 rounded-xl bg-white/90 border border-slate-200 text-slate-700 text-[10.5px] font-bold flex items-center justify-center gap-1"
               >
-                <ImageIcon className="w-3.5 h-3.5 text-emerald-600" /> Diagram
-              </button>
-
-              {!isReviewMode && onSwapFromBank && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    hapticTap();
-                    const sId = activeSelection.sec.id;
-                    const qObj = activeSelection.q;
-                    clearSelection();
-                    onSwapFromBank(sId, qObj);
-                  }}
-                  className="btn-bouncy py-2 rounded-2xl bg-sky-50 border border-sky-200 text-sky-800 text-[11px] font-extrabold flex items-center justify-center gap-1"
-                >
-                  <Shuffle className="w-3.5 h-3.5 text-sky-600" /> Swap Q
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => {
-                  hapticSuccess();
-                  const sId = activeSelection.sec.id;
-                  const qObj = activeSelection.q;
-                  const cloned: QuestionItem = {
-                    ...JSON.parse(JSON.stringify(qObj)),
-                    id: `q-clone-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                  };
-                  onUpdatePaper((prev) => ({
-                    ...prev,
-                    sections: prev.sections.map((s) => {
-                      if (s.id !== sId) return s;
-                      const idx = s.questions.findIndex((x) => x.id === qObj.id);
-                      const nextQs = [...s.questions];
-                      nextQs.splice(idx >= 0 ? idx + 1 : nextQs.length, 0, cloned);
-                      return { ...s, questions: nextQs };
-                    }),
-                  }));
-                  clearSelection();
-                  onToast('Cloned question right below!');
-                }}
-                className="btn-bouncy py-2 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-800 text-[11px] font-extrabold flex items-center justify-center gap-1"
-              >
-                <Copy className="w-3.5 h-3.5 text-indigo-600" /> Clone Q
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  hapticSuccess();
-                  if (isReviewMode && onSaveQuestionToChapter) {
-                    onSaveQuestionToChapter(activeSelection.sec.id, activeSelection.q);
-                  } else {
-                    onSaveToBank(activeSelection.q);
-                  }
-                  clearSelection();
-                }}
-                className={`btn-bouncy py-2 rounded-2xl text-xs font-extrabold flex items-center justify-center gap-1.5 border ${
-                  isReviewMode
-                    ? activeSelection.q.bankId
-                      ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                      : 'bg-emerald-500 border-emerald-500 text-white shadow-sm'
-                    : 'bg-white border-slate-200 text-slate-700 font-bold'
-                }`}
-              >
-                <Bookmark
-                  className={`w-4 h-4 ${
-                    isReviewMode
-                      ? activeSelection.q.bankId
-                        ? 'text-emerald-600'
-                        : 'text-white'
-                      : 'text-amber-500'
-                  }`}
-                />
-                {isReviewMode
-                  ? activeSelection.q.bankId
-                    ? 'Update in Chapter'
-                    : 'Save to Chapter'
-                  : 'Save to Q-Bank'}
+                <ImageIcon className="w-3 h-3 text-emerald-600" /> Photo Ink
               </button>
             </div>
           </div>
@@ -3463,6 +3881,19 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
                   {calculateSectionMarks(activeSection.sec)} marks
                 </div>
               </div>
+              <button
+                type="button"
+                onClick={() => {
+                  hapticTap();
+                  setRenameSectionDraft({
+                    secId: activeSection.sec.id,
+                    title: activeSection.sec.title,
+                  });
+                }}
+                className="btn-bouncy px-2.5 py-2 rounded-xl bg-sky-50 border border-sky-200 text-sky-800 text-[11px] font-extrabold flex items-center gap-1"
+              >
+                <PenLine className="w-3.5 h-3.5" /> Rename
+              </button>
               <button
                 type="button"
                 onClick={clearSelection}
@@ -3554,7 +3985,8 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               <button
                 type="button"
                 onClick={() => setWordBankEditor(null)}
-                className="btn-bouncy w-8 h-8 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center"
+                aria-label="Close"
+                className="btn-bouncy w-9 h-9 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -3612,7 +4044,8 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
               <button
                 type="button"
                 onClick={() => setShowLayoutSheet(false)}
-                className="btn-bouncy w-8 h-8 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center"
+                aria-label="Close"
+                className="btn-bouncy w-9 h-9 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -4170,6 +4603,22 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
       <PreflightModal
         isOpen={showPreflight}
         issues={preflightIssues}
+        canFixAll={canAutoFixPreflight}
+        onFixAll={() => {
+          const prevSnapshot = paper;
+          const res = autoFixPaperForPrint(paper);
+          if (res.totalFixes === 0) {
+            onToast('No auto-fixable issues found');
+            return;
+          }
+          onChangePaper(res.paper);
+          hapticSuccess();
+          const summary = res.changes.length > 0 ? res.changes.join(', ') : `${res.totalFixes} fix(es)`;
+          showUndoSnackbar(`Fixed: ${summary}`, () => {
+            hapticTap();
+            onChangePaper(prevSnapshot);
+          });
+        }}
         onClose={() => setShowPreflight(false)}
         onSyncMarks={() => {
           updateMetaField('maxMarks', actualMarks);
@@ -4355,11 +4804,188 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         onSelectAction={handleQuickAction}
       />
 
+      {/* Frosted-Glass Floating PDF Export Progress Overlay */}
+      {isExporting && exportProgress && (
+        <div className="no-print fixed inset-x-4 top-20 z-[95] flex justify-center pointer-events-none animate-toast-drop">
+          <div className="w-full max-w-sm glass-sheet rounded-2xl p-3.5 shadow-2xl border border-white/90 space-y-2">
+            <div className="flex items-center justify-between gap-2 text-xs font-extrabold text-slate-900">
+              <div className="flex items-center gap-2 min-w-0">
+                <Loader2 className="w-4 h-4 animate-spin text-emerald-600 shrink-0" />
+                <span className="truncate">
+                  Rendering Page {exportProgress.current} of {exportProgress.total}...
+                </span>
+              </div>
+              <span className="shrink-0 text-[11px] text-emerald-700 font-extrabold">
+                {Math.round((exportProgress.current / Math.max(1, exportProgress.total)) * 100)}%
+              </span>
+            </div>
+            <div className="h-2 w-full rounded-full bg-slate-200/80 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-sky-500 transition-all duration-300 ease-out"
+                style={{
+                  width: `${Math.min(
+                    100,
+                    Math.max(8, (exportProgress.current / Math.max(1, exportProgress.total)) * 100)
+                  )}%`,
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Quick Section Jump Popover / Sheet */}
+      {showSectionJump && (
+        <div
+          onClick={() => setShowSectionJump(false)}
+          className="no-print fixed inset-0 z-[82] bg-slate-900/30 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="glass-sheet w-full max-w-md rounded-[30px] p-4 space-y-3 animate-sheet-up max-h-[75vh] flex flex-col"
+          >
+            <div className="w-10 h-1.5 rounded-full bg-slate-300/80 mx-auto shrink-0" />
+            <div className="flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-2xl bg-emerald-500 text-white flex items-center justify-center">
+                  <Layers className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-900">Jump to Section</h3>
+                  <p className="text-[11px] font-semibold text-slate-500">
+                    Tap to scroll directly or rename a section
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSectionJump(false)}
+                aria-label="Close"
+                className="btn-bouncy w-9 h-9 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5 overflow-y-auto pr-0.5">
+              {paper.sections.map((sec, idx) => {
+                const secMarks = calculateSectionMarks(sec);
+                const typesSummary = Array.from(
+                  new Set(sec.questions.map((q) => getShortTypeLabel(q.type)))
+                ).join(', ');
+                const blkIdx = flowBlocks.findIndex(
+                  (b) => (b.kind === 'sec-header' || b.kind === 'ans-sec-header') && b.sec.id === sec.id
+                );
+                const startPage = blkIdx >= 0 ? Math.max(0, pages.findIndex((pg) => pg.includes(blkIdx))) : 0;
+                return (
+                  <div
+                    key={sec.id}
+                    className="flex items-center gap-1.5 bg-white/85 border border-slate-200/80 rounded-2xl p-1.5"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => jumpToSection(sec.id)}
+                      className="btn-bouncy flex-1 text-left px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 min-w-0"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-extrabold text-slate-900 truncate">
+                          {sec.title || `Section ${String.fromCharCode(65 + idx)}`}
+                        </div>
+                        <div className="text-[10.5px] font-semibold text-slate-500 truncate">
+                          {typesSummary ? `${typesSummary} • ` : ''}
+                          {formatSectionBreakdownChip(sec)}
+                        </div>
+                      </div>
+                      <span className="shrink-0 px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-extrabold">
+                        P{startPage + 1}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Rename ${sec.title}`}
+                      onClick={() => {
+                        hapticTap();
+                        setShowSectionJump(false);
+                        setRenameSectionDraft({ secId: sec.id, title: sec.title });
+                      }}
+                      className="btn-bouncy w-9 h-9 rounded-xl bg-sky-50 border border-sky-200 text-sky-700 flex items-center justify-center shrink-0"
+                      title="Rename section"
+                    >
+                      <PenLine className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Inline Section Rename Modal */}
+      {renameSectionDraft && (
+        <div
+          onClick={() => setRenameSectionDraft(null)}
+          className="no-print fixed inset-0 z-[90] bg-slate-900/35 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="glass-sheet w-full max-w-sm rounded-[28px] p-4 space-y-3 animate-sheet-up"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-2xl bg-sky-500 text-white flex items-center justify-center">
+                  <PenLine className="w-4 h-4" />
+                </div>
+                <h3 className="text-sm font-extrabold text-slate-900">Rename Section</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRenameSectionDraft(null)}
+                aria-label="Close"
+                className="btn-bouncy w-8 h-8 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <input
+              type="text"
+              autoFocus
+              value={renameSectionDraft.title}
+              onChange={(e) =>
+                setRenameSectionDraft({ ...renameSectionDraft, title: e.target.value })
+              }
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') saveSectionRename();
+              }}
+              placeholder="e.g. Section A — Multiple Choice Questions"
+              className="glass-input w-full rounded-2xl px-3.5 py-2.5 text-sm font-bold text-slate-900"
+            />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setRenameSectionDraft(null)}
+                className="btn-bouncy px-4 py-2.5 rounded-2xl bg-slate-100 text-slate-700 text-xs font-bold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={saveSectionRename}
+                className="btn-bouncy flex-1 py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-extrabold flex items-center justify-center gap-1.5"
+              >
+                <Check className="w-4 h-4" /> Save Title
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <StudioAddSheet
         isOpen={showAddSheet}
         onClose={() => setShowAddSheet(false)}
         onAddDiagram={() => setShowNewDiagramModal(true)}
         onAddPrimaryActivity={() => setShowPrimaryModal(true)}
+        onQuickAddTemplate={handleQuickAddTemplate}
         onAddBlankQuestion={() => {
           const newQ: QuestionItem = {
             id: `q-new-${Date.now()}`,
@@ -4420,6 +5046,31 @@ export const PreviewStudio: React.FC<PreviewStudioProps> = ({
         }}
         onOpenBlueprintStats={() => setShowBlueprintStats(true)}
         onOpenAdminHub={() => setShowAdminHub(true)}
+        onShuffleQuestions={() => {
+          const prevSnapshot = paper;
+          const next = shuffleQuestionsInSections(paper);
+          onChangePaper(next);
+          hapticSuccess();
+          showUndoSnackbar('Shuffled question order in all sections', () => {
+            hapticTap();
+            onChangePaper(prevSnapshot);
+          });
+        }}
+        onShuffleMcqOptions={() => {
+          const prevSnapshot = paper;
+          const { paper: next, shuffledCount } = shuffleAllMcqOptionsWithKeySync(paper);
+          if (shuffledCount === 0) {
+            onToast('No MCQ questions with 2+ options to shuffle');
+            return;
+          }
+          onChangePaper(next);
+          hapticSuccess();
+          showUndoSnackbar(`Shuffled ${shuffledCount} MCQ option set(s) & synced Key`, () => {
+            hapticTap();
+            onChangePaper(prevSnapshot);
+          });
+        }}
+        onCloneRetest={onCloneRetest ? () => onCloneRetest(paper) : undefined}
       />
 
       <SchoolAdminHubModal

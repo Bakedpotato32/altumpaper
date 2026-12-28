@@ -1,5 +1,6 @@
 import React from 'react';
 import { ArrowDown, ArrowUp, Check, ListOrdered, Trash2, X } from 'lucide-react';
+import { formatSectionBreakdownChip } from '../lib/paperHelpers';
 import { ExamPaper } from '../lib/types';
 
 interface ReorderSheetModalProps {
@@ -112,8 +113,13 @@ export const ReorderSheetModal: React.FC<ReorderSheetModalProps> = ({
               key={sec.id}
               className="rounded-2xl bg-white/85 border border-slate-200/80 p-2.5 space-y-2"
             >
-              <div className="text-[11px] font-extrabold uppercase text-sky-700 px-1">
-                {sec.title} ({sec.questions.length} Q)
+              <div className="flex items-center justify-between gap-2 px-1">
+                <div className="text-[11px] font-extrabold uppercase text-sky-700 truncate">
+                  {sec.title}
+                </div>
+                <span className="shrink-0 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-extrabold">
+                  {formatSectionBreakdownChip(sec)}
+                </span>
               </div>
 
               <div className="space-y-1.5">

@@ -1,4 +1,7 @@
 import { hapticTap } from './lib/haptics';
+import { consumeTopBackHandler } from './hooks/useBackHandler';
+import { showUndoSnackbar, subscribeToToasts } from './lib/toast';
+import type { ToastPayload } from './lib/toast';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
@@ -34,18 +37,26 @@ import {
   upsertQuestionsToChapterBank,
 } from './lib/chapterBank';
 import type { ChapterSummary } from './lib/chapterBank';
+import {
+  clonePaperAsRetest,
+  findSwapCandidateFromBank,
+  getShortTypeLabel,
+} from './lib/paperHelpers';
 import { buildAIPrompt } from './lib/promptGenerator';
 import { generateShuffledSet } from './lib/shuffler';
 import {
   deletePaperFromVault,
   deleteQuestionFromBank,
-  exportBackupToDownloads,
+  exportFullAppBackup,
+  importFullAppBackup,
+  inspectFullAppBackup,
+  loadActiveDraft,
   loadBlueprints,
   loadCustomPresets,
   loadQuestionBank,
   loadSchools,
   loadVault,
-  restoreBackupFromJSON,
+  saveActiveDraft,
   saveBlueprints,
   saveCustomPresets,
   saveMultiplePapersToVault,
@@ -92,9 +103,12 @@ export default function App() {
   const [questionBank, setQuestionBank] = useState<BankQuestion[]>(() => loadQuestionBank());
 
   const [paper, setPaper] = useState<ExamPaper>(() => {
+    const draft = loadActiveDraft();
+    if (draft && !draft.reviewContext) return normalizePaper(draft);
     const saved = loadVault();
     return saved.length > 0 ? normalizePaper(saved[0]) : createDemoPaper();
   });
+  const [saveState, setSaveState] = useState<'saved' | 'saving'>('saved');
 
   const [past, setPast] = useState<ExamPaper[]>([]);
   const [future, setFuture] = useState<ExamPaper[]>([]);
@@ -132,7 +146,7 @@ export default function App() {
     returnToEditor: boolean;
   } | null>(null);
 
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastPayload | null>(null);
   const lastBackPressRef = useRef<number>(0);
 
   const anyModalOpen =
@@ -162,7 +176,14 @@ export default function App() {
     };
   }, [fullModalOpen]);
 
-  const showToast = (msg: string) => setToast(msg);
+  const showToast = (msg: string) =>
+    setToast({ id: Date.now(), message: msg, durationMs: 2600 });
+
+  useEffect(() => {
+    return subscribeToToasts((payload) => {
+      setToast(payload);
+    });
+  }, []);
 
   useEffect(() => {
     checkForAppUpdate()
@@ -205,22 +226,35 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 2600);
+    const ms = toast.durationMs ?? (toast.actionLabel ? 5000 : 2600);
+    const t = setTimeout(() => setToast(null), ms);
     return () => clearTimeout(t);
   }, [toast]);
 
   useEffect(() => {
-    if (paper.reviewContext) return;
+    setSaveState('saving');
     const timer = setTimeout(() => {
-      const updated = savePaperToVault(paper);
-      setVault(updated);
-    }, 500);
+      saveActiveDraft(paper);
+      if (!paper.reviewContext) {
+        const updated = savePaperToVault(paper);
+        setVault(updated);
+      }
+      setSaveState('saved');
+    }, 400);
     return () => clearTimeout(timer);
   }, [paper]);
 
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
-    const listenerPromise = CapApp.addListener('backButton', () => {
+    let active = true;
+    let handle: { remove: () => Promise<void> } | null = null;
+
+    CapApp.addListener('backButton', () => {
+      // 1) Close any topmost registered sheet, modal, or wizard first
+      if (consumeTopBackHandler()) {
+        return;
+      }
+      // 1b) Close App-level modals if open
       if (showAboutModal) {
         setShowAboutModal(false);
         return;
@@ -245,21 +279,30 @@ export default function App() {
         setShowPromptModal(false);
         return;
       }
+      // 2) Navigate back to Home from secondary tabs (Bank, Studio, Vault)
       if (activeTab !== 'setup') {
         setActiveTab('setup');
         return;
       }
+      // 3) Double-back within 2 seconds on Home to exit
       const now = Date.now();
       if (now - lastBackPressRef.current < 2000) {
         CapApp.exitApp();
       } else {
         lastBackPressRef.current = now;
-        showToast('Press back again to exit AltumPaper');
+        showToast('Press back again to exit');
+      }
+    }).then((h) => {
+      if (active) {
+        handle = h;
+      } else {
+        h.remove();
       }
     });
 
     return () => {
-      listenerPromise.then((h) => h.remove());
+      active = false;
+      if (handle) handle.remove();
     };
   }, [showAboutModal, diagramTarget, editingTarget, showDigitizeModal, showImportModal, showPromptModal, activeTab]);
 
@@ -282,6 +325,23 @@ export default function App() {
     const summaries = getBankChapterSummaries(questionBank);
     return { chapters: summaries.length, questions: questionBank.length };
   }, [questionBank]);
+
+  const lastPaperSummary = useMemo(() => {
+    if (paper.reviewContext) return null;
+    const questionCount = paper.sections.reduce((acc, s) => acc + s.questions.length, 0);
+    if (questionCount === 0) return null;
+    const totalMarks = paper.sections.reduce(
+      (acc, s) => acc + s.questions.reduce((qs, q) => qs + (Number(q.marks) || 0), 0),
+      0
+    );
+    return {
+      className: paper.meta.className || 'Class',
+      subject: paper.meta.subject || 'Subject',
+      examName: paper.meta.examName || 'Exam Paper',
+      questionCount,
+      totalMarks: paper.meta.maxMarks || totalMarks,
+    };
+  }, [paper]);
 
   const generatedPrompt = useMemo(
     () => buildAIPrompt(paper.meta, promptConfig),
@@ -581,48 +641,16 @@ export default function App() {
   };
 
   const handleSwapQuestionFromBank = (secId: string, currentQ: QuestionItem) => {
-    const existingBankIds = new Set<string>();
-    const existingTexts = new Set<string>();
-    paper.sections.forEach((s) =>
-      s.questions.forEach((q) => {
-        if (q.bankId) existingBankIds.add(q.bankId);
-        existingTexts.add(q.text.trim().toLowerCase());
-      })
-    );
+    const candidate = findSwapCandidateFromBank(questionBank, currentQ, paper);
 
-    const eligible = questionBank.filter(
-      (entry) =>
-        entry.question.type === currentQ.type &&
-        !existingBankIds.has(entry.id) &&
-        !existingTexts.has((entry.question.text || '').trim().toLowerCase())
-    );
-
-    if (eligible.length === 0) {
-      showToast(`No other unused ${currentQ.type.toUpperCase()} questions in Book Bank to swap.`);
+    if (!candidate) {
+      showToast(`No other unused ${getShortTypeLabel(currentQ.type)} questions in Book Bank`);
       return;
     }
 
-    const sameSub = eligible.filter(
-      (e) =>
-        e.subject.toLowerCase() === paper.meta.subject.toLowerCase() &&
-        e.className.toLowerCase() === paper.meta.className.toLowerCase()
-    );
-    const pool = sameSub.length > 0 ? sameSub : eligible;
-
-    const ranked = pool
-      .map((entry) => ({
-        entry,
-        score: (entry.lastUsedAt || 0) + Math.random() * 1000 * 60 * 60,
-      }))
-      .sort((x, y) => x.score - y.score);
-
-    const picked = ranked[0].entry;
-    const replacementQ: QuestionItem = {
-      ...JSON.parse(JSON.stringify(picked.question)),
-      id: 'q-swap-' + Date.now(),
-      bankId: picked.id,
-      marks: currentQ.marks || picked.question.marks,
-    };
+    const prevPaperSnapshot = paper;
+    const prevBankSnapshot = questionBank;
+    const { entry: picked, replacement: replacementQ } = candidate;
 
     updatePaper((prev) => ({
       ...prev,
@@ -637,7 +665,11 @@ export default function App() {
     }));
 
     setQuestionBank(markBankQuestionsUsed(questionBank, [picked.id]));
-    showToast(`Swapped from ${picked.chapter || picked.subject} (Undo available)`);
+    showUndoSnackbar(`Swapped with another ${getShortTypeLabel(currentQ.type)} question`, () => {
+      hapticTap();
+      setPaper(prevPaperSnapshot);
+      setQuestionBank(saveQuestionBankAll(prevBankSnapshot));
+    });
   };
 
   const handleImportChapterPack = (rawJson: string) => {
@@ -703,21 +735,28 @@ export default function App() {
 
   const handleBackupVault = async () => {
     try {
-      const res = await exportBackupToDownloads(
-        schools,
-        vault,
-        questionBank,
-        blueprints,
-        customPresets
+      const res = await exportFullAppBackup();
+      showToast(
+        `Backup saved (${res.counts.booksCount} books, ${res.counts.papersCount} papers): ${res.savedPath}`
       );
-      showToast(`Backup saved: ${res.savedPath}`);
     } catch (err: any) {
       showToast(`Backup failed: ${err?.message || 'Try again'}`);
     }
   };
 
   const handleRestoreVault = (rawJson: string) => {
-    const res = restoreBackupFromJSON(rawJson);
+    const check = inspectFullAppBackup(rawJson);
+    if (!check.valid || !check.counts) {
+      showToast(check.error || 'Invalid backup file.');
+      return;
+    }
+
+    const ok = window.confirm(
+      `Restore ${check.counts.booksCount} book(s), ${check.counts.papersCount} saved paper(s) & ${check.counts.schoolsCount} school profile(s)?`
+    );
+    if (!ok) return;
+
+    const res = importFullAppBackup(rawJson);
     if (res.error) {
       showToast(res.error);
       return;
@@ -727,8 +766,11 @@ export default function App() {
     if (res.questionBank) setQuestionBank(res.questionBank);
     if (res.blueprints) setBlueprints(res.blueprints);
     if (res.customPresets) setCustomPresets(res.customPresets);
+    if (res.activeDraft) {
+      loadPaperClean(res.activeDraft);
+    }
     showToast(
-      `Restored ${res.vault?.length || 0} paper(s) & ${res.questionBank?.length || 0} banked Q(s)!`
+      `Restored ${res.counts?.booksCount || 0} book(s), ${res.counts?.papersCount || 0} paper(s) & ${res.counts?.schoolsCount || 0} school(s)!`
     );
   };
 
@@ -751,10 +793,29 @@ export default function App() {
     showToast('Duplicated paper');
   };
 
+  const handleCloneRetestPaper = (source: ExamPaper) => {
+    const cloned = clonePaperAsRetest(source);
+    const updatedVault = savePaperToVault(cloned);
+    setVault(updatedVault);
+    loadPaperClean(cloned);
+    setActiveTab('studio');
+    const label = cloned.meta.setCode ? `Set ${cloned.meta.setCode}` : 'Retest';
+    showToast(`Cloned as ${label} & saved to Vault`);
+  };
+
   const handleDeleteVaultPaper = (id: string) => {
+    const removed = vault.find((p) => p.id === id);
     const next = deletePaperFromVault(id);
     setVault(next);
-    showToast('Deleted from vault');
+    if (removed) {
+      showUndoSnackbar('Paper removed from Vault', () => {
+        hapticTap();
+        const restored = savePaperToVault(removed);
+        setVault(restored);
+      });
+    } else {
+      showToast('Paper removed from Vault');
+    }
   };
 
   return (
@@ -855,6 +916,7 @@ export default function App() {
               onOpenImport={() => setShowImportModal(true)}
               onOpenPreview={() => setActiveTab('studio')}
               bankStats={bankStats}
+              lastPaperSummary={lastPaperSummary}
               onOpenDigitize={() => { setDigitizePrefill(null); setShowDigitizeModal(true); }}
               onOpenBank={() => setActiveTab('bank')}
             />
@@ -927,9 +989,11 @@ export default function App() {
               onRenameReviewChapter={handleRenameReviewChapter}
               onSaveAllBatchChapters={handleSaveAllBatchChapters}
               onBatchSaveSets={handleBatchSaveSets}
+              onCloneRetest={handleCloneRetestPaper}
+              saveState={saveState}
               onToast={showToast}
             />
-            <div className="no-print -mt-36 pb-28 flex flex-col items-center gap-1.5 text-center">
+            <div className="no-print -mt-12 pb-32 flex flex-col items-center gap-1.5 text-center">
               <div className="w-24 h-px bg-gradient-to-r from-transparent via-slate-300/80 to-transparent" />
               <button
                 type="button"
@@ -960,6 +1024,7 @@ export default function App() {
                 showToast(`Opened ${p.meta.subject} (${p.meta.className})`);
               }}
               onDuplicatePaper={handleDuplicatePaper}
+              onCloneRetestPaper={handleCloneRetestPaper}
               onDeletePaper={handleDeleteVaultPaper}
               onCreateNew={handleCreateNewPaper}
               onInsertBankQuestion={handleInsertBankQuestion}
@@ -1159,30 +1224,56 @@ export default function App() {
         onSave={handleSaveDiagram}
       />
 
-      {/* High-Contrast Liquid-Glass Toast Pill (Tap to Dismiss) */}
+      {/* High-Contrast Liquid-Glass Snackbar / Toast (Tap to Dismiss or 1-Tap UNDO) */}
       {toast && (() => {
-        const lower = toast.toLowerCase();
-        const isErr = lower.includes('fail') || lower.includes('error') || lower.includes('deleted') || lower.includes('removed');
+        const lower = toast.message.toLowerCase();
+        const isErr = lower.includes('fail') || lower.includes('error') || lower.includes('deleted') || lower.includes('removed') || lower.includes('cleared');
         const isOk = lower.includes('saved') || lower.includes('restored') || lower.includes('synced') || lower.includes('applied') || lower.includes('attached');
         const dotCls = isErr ? 'bg-rose-500' : isOk ? 'bg-emerald-500' : 'bg-sky-500';
         const ringCls = isErr ? 'border-rose-200' : isOk ? 'border-emerald-200' : 'border-sky-200';
+        const isActionSnackbar = Boolean(toast.actionLabel && toast.onAction);
         return (
           <div
             className="no-print fixed inset-x-3 z-[95] flex justify-center pointer-events-none"
-            style={{ top: 'max(0.75rem, env(safe-area-inset-top))' }}
+            style={
+              isActionSnackbar
+                ? { bottom: 'calc(5.2rem + env(safe-area-inset-bottom))' }
+                : { top: 'max(0.75rem, env(safe-area-inset-top))' }
+            }
           >
-            <button
-              type="button"
-              onClick={() => {
-                hapticTap();
-                setToast(null);
-              }}
-              className={`pointer-events-auto max-w-sm px-3.5 py-2 rounded-full glass-dock text-slate-900 text-[11.5px] font-extrabold border ${ringCls} animate-toast-drop flex items-center gap-2 text-left break-words leading-snug active:scale-95 transition-transform`}
+            <div
+              className={`pointer-events-auto max-w-sm w-full sm:w-auto px-3.5 py-2.5 rounded-2xl glass-dock text-slate-900 text-[11.5px] font-extrabold border ${ringCls} ${
+                isActionSnackbar ? 'animate-sheet-up' : 'animate-toast-drop'
+              } flex items-center gap-2.5 text-left break-words leading-snug shadow-xl`}
             >
               <span className={`w-2 h-2 rounded-full shrink-0 ring-4 ring-white/60 ${dotCls}`} />
-              <span className="flex-1">{toast}</span>
-              <span className="text-slate-400 text-sm leading-none pl-0.5 shrink-0">×</span>
-            </button>
+              <span className="flex-1 min-w-0">{toast.message}</span>
+              {isActionSnackbar && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const fn = toast.onAction;
+                    hapticTap();
+                    setToast(null);
+                    fn?.();
+                  }}
+                  className="btn-bouncy shrink-0 px-3 py-1 rounded-xl bg-slate-900 text-amber-300 text-[11px] font-extrabold tracking-wide shadow-sm"
+                >
+                  {toast.actionLabel}
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label="Dismiss notification"
+                onClick={() => {
+                  hapticTap();
+                  setToast(null);
+                }}
+                className="text-slate-400 hover:text-slate-700 text-base leading-none pl-0.5 shrink-0"
+              >
+                ×
+              </button>
+            </div>
           </div>
         );
       })()}

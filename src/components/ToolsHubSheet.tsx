@@ -5,7 +5,10 @@ import {
   Calendar,
   CircleDot,
   ClipboardList,
+  CopyPlus,
+  ListChecks,
   MonitorPlay,
+  Shuffle,
   Wrench,
   X,
 } from 'lucide-react';
@@ -22,6 +25,9 @@ interface ToolsHubSheetProps {
   onOpenDateSheet: () => void;
   onOpenBlueprintStats: () => void;
   onOpenAdminHub: () => void;
+  onShuffleQuestions?: () => void;
+  onShuffleMcqOptions?: () => void;
+  onCloneRetest?: () => void;
   // Kept optional for backward compatibility
   onOpenMultiSet?: () => void;
   onQuickSharePaper?: () => void;
@@ -37,6 +43,9 @@ export const ToolsHubSheet: React.FC<ToolsHubSheetProps> = ({
   onOpenDateSheet,
   onOpenBlueprintStats,
   onOpenAdminHub,
+  onShuffleQuestions,
+  onShuffleMcqOptions,
+  onCloneRetest,
 }) => {
   if (!isOpen) return null;
 
@@ -72,7 +81,8 @@ export const ToolsHubSheet: React.FC<ToolsHubSheetProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="btn-bouncy w-8 h-8 rounded-full glass-pill text-slate-600 flex items-center justify-center shrink-0"
+            aria-label="Close"
+            className="btn-bouncy w-9 h-9 rounded-full glass-pill text-slate-600 flex items-center justify-center shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -111,6 +121,36 @@ export const ToolsHubSheet: React.FC<ToolsHubSheetProps> = ({
             </div>
           </button>
         </div>
+
+        {/* Quick Shuffle & Clone */}
+        {(onShuffleQuestions || onShuffleMcqOptions || onCloneRetest) && (
+          <SettingGroup title="Quick Shuffle & Retest">
+            {onShuffleQuestions && (
+              <SettingRow
+                icon={<Shuffle className="w-4 h-4 text-sky-600" />}
+                title="Shuffle Questions"
+                subtitle="Randomize question order inside each section"
+                onClick={() => runTool(onShuffleQuestions)}
+              />
+            )}
+            {onShuffleMcqOptions && (
+              <SettingRow
+                icon={<ListChecks className="w-4 h-4 text-emerald-600" />}
+                title="Shuffle MCQ Options"
+                subtitle="Mix (a–d) options & auto-sync Answer Key"
+                onClick={() => runTool(onShuffleMcqOptions)}
+              />
+            )}
+            {onCloneRetest && (
+              <SettingRow
+                icon={<CopyPlus className="w-4 h-4 text-indigo-600" />}
+                title="Clone as Retest / Set B"
+                subtitle="Save a fresh copy to Vault & increment Set code"
+                onClick={() => runTool(onCloneRetest)}
+              />
+            )}
+          </SettingGroup>
+        )}
 
         {/* Analysis */}
         <SettingGroup title="Paper Analysis">

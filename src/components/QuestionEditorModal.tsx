@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { ASSERTION_OPTIONS_EN, ASSERTION_OPTIONS_HI } from '../lib/presets';
+import { handleModalFocusScroll } from '../lib/keyboard';
 import { DataTable, MatchPair, QuestionItem, QuestionType } from '../lib/types';
 import { sanitizeMathSvg } from '../lib/svgSanitizer';
 import { MathText } from './MathText';
@@ -431,7 +432,10 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
         </div>
 
         {/* Scrollable Tab Body */}
-        <div className="p-4 space-y-3.5 overflow-y-auto flex-1">
+        <div
+          onFocusCapture={handleModalFocusScroll}
+          className="p-4 space-y-3.5 overflow-y-auto overscroll-contain flex-1"
+        >
           {activeTab === 'content' && (
             <>
               {/* Zero-Scroll 4x2 Question Type Grid */}
@@ -1459,7 +1463,10 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
         </div>
 
         {/* Sticky Bottom Save Button */}
-        <div className="p-3.5 border-t border-slate-200/70 bg-white/75 shrink-0">
+        <div
+          className="p-3.5 border-t border-slate-200/70 bg-white/85 shrink-0"
+          style={{ paddingBottom: 'max(0.875rem, env(safe-area-inset-bottom))' }}
+        >
           <button
             type="button"
             onClick={handleSave}

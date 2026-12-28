@@ -13,6 +13,7 @@ import {
   Search,
   Sparkles,
   Square,
+  Star,
   Trash2,
   Upload,
   Wand2,
@@ -101,6 +102,7 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
   const [classFilter, setClassFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
+  const [impOnlyFilter, setImpOnlyFilter] = useState(false);
 
   const [renamingChapter, setRenamingChapter] = useState<ChapterSummary | null>(null);
   const [editingBook, setEditingBook] = useState<{
@@ -156,6 +158,16 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
 
   const activeBookChapters = useMemo(() => activeBook?.chapters || [], [activeBook]);
 
+  const visibleBookChapters = useMemo(() => {
+    if (!impOnlyFilter) return activeBookChapters;
+    return activeBookChapters.filter((ch) => ch.items.some((it) => Boolean(it.starred)));
+  }, [activeBookChapters, impOnlyFilter]);
+
+  const impChapterCount = useMemo(
+    () => activeBookChapters.filter((ch) => ch.items.some((it) => Boolean(it.starred))).length,
+    [activeBookChapters]
+  );
+
   const selectedChapters = useMemo(
     () => activeBookChapters.filter((ch) => selectedKeys.includes(ch.key)),
     [activeBookChapters, selectedKeys]
@@ -190,6 +202,7 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
   const openBook = (bookKey: string) => {
     hapticTap();
     setSelectedKeys([]);
+    setImpOnlyFilter(false);
     setActiveBookKey(bookKey);
   };
 
@@ -336,19 +349,49 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
           )}
 
           {books.length === 0 ? (
-            <div className="liquid-surface rounded-[28px] p-6 text-center space-y-2.5">
+            <div className="liquid-surface rounded-[28px] p-6 text-center space-y-3">
               <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
                 <BookOpen className="w-6 h-6" />
               </div>
-              <h3 className="text-sm font-extrabold text-slate-900">No Books Digitized Yet</h3>
-              <p className="text-xs text-slate-500 leading-relaxed max-w-xs mx-auto">
-                Snap textbook exercises once. Chapters group by class and subject so you can build
-                any exam paper in seconds.
-              </p>
+              <div className="space-y-1">
+                <h3 className="text-sm font-extrabold text-slate-900">No Books Digitized Yet</h3>
+                <p className="text-xs text-slate-500 leading-relaxed max-w-xs mx-auto">
+                  Snap textbook exercises once to build reusable exam papers in seconds.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  hapticTap();
+                  onOpenDigitize();
+                }}
+                className="btn-bouncy px-5 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-sky-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm"
+              >
+                <Plus className="w-4 h-4" /> Digitize First Chapter
+              </button>
             </div>
           ) : filteredBooks.length === 0 ? (
-            <div className="liquid-surface rounded-[24px] p-5 text-center text-xs font-bold text-slate-500">
-              No subject books match your filter.
+            <div className="liquid-surface rounded-[24px] p-6 text-center space-y-2.5">
+              <div className="w-10 h-10 rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center mx-auto">
+                <Search className="w-5 h-5" />
+              </div>
+              <div className="text-xs font-extrabold text-slate-800">
+                No books match your search
+              </div>
+              <p className="text-[11px] font-semibold text-slate-500">
+                Clear the search text or switch back to all classes.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  hapticTap();
+                  setSearchQuery('');
+                  setClassFilter('ALL');
+                }}
+                className="btn-bouncy px-4 py-2 rounded-full bg-slate-900 text-white text-[11px] font-extrabold"
+              >
+                Reset Filters
+              </button>
             </div>
           ) : (
             <div className="space-y-2.5">
@@ -487,31 +530,65 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
             </div>
           </section>
 
-          <div className="flex items-center justify-between px-1">
-            <span className="text-[11px] font-bold text-slate-600">
-              Tap chapters to include in your paper
+          <div className="flex items-center justify-between gap-2 px-1">
+            <span className="text-[11px] font-bold text-slate-600 truncate">
+              Tap chapters to include
             </span>
-            <button
-              type="button"
-              onClick={() => {
-                hapticTap();
-                const allKeys = activeBookChapters.map((c) => c.key);
-                const allSelected =
-                  allKeys.length > 0 && allKeys.every((k) => selectedKeys.includes(k));
-                setSelectedKeys(allSelected ? [] : allKeys);
-              }}
-              className="btn-bouncy px-3 py-1 rounded-full bg-white border border-sky-200 text-[11px] font-extrabold text-sky-700"
-            >
-              {activeBookChapters.length > 0 &&
-              activeBookChapters.every((c) => selectedKeys.includes(c.key))
-                ? 'Clear All'
-                : `Select All (${activeBookChapters.length})`}
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  hapticTap();
+                  setImpOnlyFilter((v) => !v);
+                }}
+                className={`btn-bouncy px-2.5 py-1 rounded-full text-[11px] font-extrabold border flex items-center gap-1 ${
+                  impOnlyFilter
+                    ? 'bg-amber-500 text-white border-amber-500 shadow-sm'
+                    : 'bg-white border-amber-200 text-amber-700'
+                }`}
+              >
+                <Star className={`w-3 h-3 ${impOnlyFilter ? 'fill-white' : 'fill-amber-400 text-amber-500'}`} />
+                IMP{impChapterCount > 0 ? ` (${impChapterCount})` : ''}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  hapticTap();
+                  const allKeys = visibleBookChapters.map((c) => c.key);
+                  const allSelected =
+                    allKeys.length > 0 && allKeys.every((k) => selectedKeys.includes(k));
+                  setSelectedKeys(allSelected ? [] : allKeys);
+                }}
+                className="btn-bouncy px-3 py-1 rounded-full bg-white border border-sky-200 text-[11px] font-extrabold text-sky-700"
+              >
+                {visibleBookChapters.length > 0 &&
+                visibleBookChapters.every((c) => selectedKeys.includes(c.key))
+                  ? 'Clear All'
+                  : `Select All (${visibleBookChapters.length})`}
+              </button>
+            </div>
           </div>
 
           <div className="space-y-2.5">
-            {activeBookChapters.map((ch) => {
+            {impOnlyFilter && visibleBookChapters.length === 0 && (
+              <div className="liquid-surface rounded-[24px] p-5 text-center space-y-2">
+                <Star className="w-7 h-7 text-amber-400 mx-auto" />
+                <div className="text-xs font-extrabold text-slate-800">No starred IMP chapters yet</div>
+                <p className="text-[11px] text-slate-500">
+                  Star important questions while editing to quickly filter them here.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setImpOnlyFilter(false)}
+                  className="btn-bouncy px-4 py-1.5 rounded-full bg-slate-900 text-white text-[11px] font-extrabold"
+                >
+                  Show All Chapters
+                </button>
+              </div>
+            )}
+            {visibleBookChapters.map((ch) => {
               const isSelected = selectedKeys.includes(ch.key);
+              const starredCount = ch.items.filter((it) => Boolean(it.starred)).length;
               return (
                 <div
                   key={ch.key}
@@ -542,6 +619,12 @@ export const BookBankScreen: React.FC<BookBankScreenProps> = ({
                       </div>
 
                       <div className="flex flex-wrap gap-1 mt-1.5">
+                        {starredCount > 0 && (
+                          <span className="px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-200 text-[10px] font-extrabold text-amber-800 inline-flex items-center gap-0.5">
+                            <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-500" />
+                            {starredCount} IMP
+                          </span>
+                        )}
                         {TYPE_META.filter((tm) => (ch.byType[tm.type] || 0) > 0).map((tm) => (
                           <span
                             key={tm.type}

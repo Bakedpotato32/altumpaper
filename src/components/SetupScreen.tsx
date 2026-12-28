@@ -1,4 +1,7 @@
 import { SubjectPicker } from './SubjectPicker';
+import { hapticTap } from '../lib/haptics';
+import { useBackHandler } from '../hooks/useBackHandler';
+import { useSheetSwipeDismiss } from '../hooks/useSheetSwipeDismiss';
 import React, { useEffect, useState } from 'react';
 import {
   Award,
@@ -57,6 +60,13 @@ interface SetupScreenProps {
   onOpenImport: () => void;
   onOpenPreview: () => void;
   bankStats?: { chapters: number; questions: number };
+  lastPaperSummary?: {
+    className: string;
+    subject: string;
+    examName: string;
+    questionCount: number;
+    totalMarks: number;
+  } | null;
   onOpenDigitize?: () => void;
   onOpenBank?: () => void;
 }
@@ -108,6 +118,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
   onOpenImport,
   onOpenPreview,
   bankStats = { chapters: 0, questions: 0 },
+  lastPaperSummary = null,
   onOpenDigitize,
   onOpenBank,
 }) => {
@@ -161,6 +172,12 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
   useEffect(() => {
     onSheetToggle?.(showHeaderSheet || showAddSchool || showNewPresetSheet);
   }, [showHeaderSheet, showAddSchool, showNewPresetSheet, onSheetToggle]);
+
+  useBackHandler(showHeaderSheet, () => setShowHeaderSheet(false));
+  const headerSwipe = useSheetSwipeDismiss({
+    onDismiss: () => setShowHeaderSheet(false),
+    threshold: 80,
+  });
 
   const blueprintTotal = promptConfig.blueprint.reduce(
     (sum, r) => sum + Math.max(0, r.count) * Math.max(0, r.marksEach),
@@ -464,7 +481,40 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
         </button>
       </div>
 
-      {/* 2. Active Paper Hero Card */}
+      {/* 2. Continue Last Paper Quick-Resume Card */}
+      {lastPaperSummary && (
+        <section className="glass-card rounded-[24px] px-3.5 py-2.5 flex items-center justify-between gap-2.5">
+          <div className="min-w-0 space-y-0.5">
+            <div className="flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">
+                Continue Last Paper
+              </span>
+            </div>
+            <div className="text-xs font-extrabold text-slate-900 truncate">
+              {lastPaperSummary.className} • {lastPaperSummary.subject}
+              <span className="font-bold text-slate-500"> — {lastPaperSummary.examName}</span>
+            </div>
+            <div className="text-[10.5px] font-bold text-slate-500">
+              {lastPaperSummary.questionCount} Q{lastPaperSummary.questionCount === 1 ? '' : 's'} •{' '}
+              {lastPaperSummary.totalMarks} Marks
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              hapticTap();
+              onOpenPreview();
+            }}
+            className="btn-bouncy shrink-0 px-3.5 py-2.5 rounded-2xl bg-slate-900 text-white text-[11px] font-extrabold shadow-sm flex items-center gap-1"
+          >
+            Resume in Studio
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        </section>
+      )}
+
+      {/* 3. Active Paper Hero Card */}
       <section
         onClick={() => setShowHeaderSheet(true)}
         className="btn-bouncy liquid-surface rounded-[28px] p-4 cursor-pointer relative overflow-hidden"
@@ -1187,13 +1237,23 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
       {showHeaderSheet && (
         <div
           onClick={() => setShowHeaderSheet(false)}
-          className="fixed inset-0 z-[80] bg-slate-900/30 backdrop-blur-md flex items-end sm:items-center justify-center p-2 sm:p-4"
+          style={{
+            ...headerSwipe.backdropStyle,
+            paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))',
+          }}
+          className="fixed inset-0 z-[80] bg-slate-900/30 backdrop-blur-md flex items-end sm:items-center justify-center p-2 sm:p-4 animate-backdrop-in"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="glass-sheet w-full max-w-lg rounded-[32px] flex flex-col max-h-[88vh] overflow-hidden animate-sheet-up"
+            style={headerSwipe.sheetStyle}
+            className={`glass-sheet w-full max-w-lg rounded-[32px] flex flex-col max-h-[88vh] overflow-hidden ${
+              headerSwipe.dragY === 0 && !headerSwipe.isClosing ? 'animate-sheet-up' : ''
+            }`}
           >
-            <div className="p-4 pb-3 border-b border-slate-200/70 shrink-0 space-y-2">
+            <div
+              {...headerSwipe.handleProps}
+              className="p-4 pb-3 border-b border-slate-200/70 shrink-0 space-y-2 touch-none select-none"
+            >
               <div className="w-10 h-1.5 rounded-full bg-slate-300/80 mx-auto" />
               <div className="flex items-center justify-between">
                 <div>
@@ -1203,7 +1263,8 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowHeaderSheet(false)}
-                  className="btn-bouncy w-8 h-8 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center"
+                  aria-label="Close"
+                  className="btn-bouncy w-9 h-9 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1211,6 +1272,42 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
             </div>
 
             <div className="p-4 space-y-3 overflow-y-auto flex-1">
+              {schools.length > 0 && (
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-extrabold text-slate-500 flex items-center gap-1 ml-1">
+                    <Building2 className="w-3 h-3" /> 1-Tap School Profile Switcher
+                  </label>
+                  <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+                    {schools.map((sch) => {
+                      const active = meta.schoolName === sch.name;
+                      return (
+                        <button
+                          key={sch.id}
+                          type="button"
+                          onClick={() => {
+                            hapticTap();
+                            selectSchool(sch);
+                          }}
+                          className={`btn-bouncy shrink-0 px-3 py-1.5 rounded-full text-[11px] font-extrabold border max-w-[220px] flex items-center gap-1.5 ${
+                            active
+                              ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                              : 'bg-white text-slate-700 border-slate-200'
+                          }`}
+                        >
+                          {sch.logoBase64 && (
+                            <img
+                              src={sch.logoBase64}
+                              alt=""
+                              className="w-3.5 h-3.5 rounded-full object-contain bg-white shrink-0"
+                            />
+                          )}
+                          <span className="truncate">{sch.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               <div className="flex items-center justify-between p-3 rounded-2xl bg-white/90 border border-slate-200/70">
                 <div className="flex items-center gap-2.5">
                   {meta.logoBase64 ? (

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { hapticTap } from '../lib/haptics';
+import { useBackHandler } from '../hooks/useBackHandler';
 
 interface LiquidSheetProps {
   onClose: () => void;
@@ -44,6 +45,8 @@ export const LiquidSheet: React.FC<LiquidSheetProps> = ({
       onClose();
     }, 180);
   };
+
+  useBackHandler(true, triggerClose);
 
   const findScrollableParent = (node: HTMLElement | null): HTMLElement | null => {
     let cur = node;
@@ -104,7 +107,7 @@ export const LiquidSheet: React.FC<LiquidSheetProps> = ({
     startYRef.current = null;
     canDragRef.current = false;
 
-    if (dragY > 92 || (dragY > 42 && velocity > 0.45)) {
+    if (dragY > 80 || (dragY > 40 && velocity > 0.45)) {
       hapticTap();
       triggerClose();
     } else {

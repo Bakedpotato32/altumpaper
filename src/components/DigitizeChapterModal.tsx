@@ -21,6 +21,7 @@ import {
   parseMultiChapterJsonToReviewPapers,
 } from '../lib/chapterBank';
 import { hapticSuccess, hapticTap } from '../lib/haptics';
+import { handleModalFocusScroll } from '../lib/keyboard';
 import type {
   ChapterReviewContext,
   ExamPaper,
@@ -236,7 +237,10 @@ export const DigitizeChapterModal: React.FC<DigitizeChapterModalProps> = ({
         </div>
 
         {/* Modal Body */}
-        <div className="p-4 space-y-3 overflow-y-auto flex-1">
+        <div
+          onFocusCapture={handleModalFocusScroll}
+          className="p-4 space-y-3 overflow-y-auto overscroll-contain flex-1"
+        >
           {step === 1 ? (
             <>
               {/* Single vs Multi-Chapter Batch Toggle */}
@@ -490,7 +494,10 @@ export const DigitizeChapterModal: React.FC<DigitizeChapterModalProps> = ({
         </div>
 
         {/* Sticky Modal Footer */}
-        <div className="p-3.5 border-t border-slate-200/70 bg-white/80 shrink-0">
+        <div
+          className="p-3.5 border-t border-slate-200/70 bg-white/85 shrink-0"
+          style={{ paddingBottom: 'max(0.875rem, env(safe-area-inset-bottom))' }}
+        >
           {step === 1 ? (
             <div className="flex gap-2">
               <button

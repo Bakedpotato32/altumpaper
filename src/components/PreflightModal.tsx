@@ -1,11 +1,13 @@
 import React from 'react';
-import { AlertTriangle, CheckCircle2, ShieldCheck, Wrench, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ShieldCheck, Wand2, Wrench, X } from 'lucide-react';
 import { PreflightIssue } from '../lib/preflight';
 import { QuestionItem } from '../lib/types';
 
 interface PreflightModalProps {
   isOpen: boolean;
   issues: PreflightIssue[];
+  canFixAll?: boolean;
+  onFixAll?: () => void;
   onClose: () => void;
   onSyncMarks: () => void;
   onEditQuestion: (sectionId: string, question: QuestionItem) => void;
@@ -15,6 +17,8 @@ interface PreflightModalProps {
 export const PreflightModal: React.FC<PreflightModalProps> = ({
   isOpen,
   issues,
+  canFixAll = false,
+  onFixAll,
   onClose,
   onSyncMarks,
   onEditQuestion,
@@ -126,6 +130,17 @@ export const PreflightModal: React.FC<PreflightModalProps> = ({
               </div>
             ))}
           </div>
+        )}
+
+        {canFixAll && onFixAll && (
+          <button
+            type="button"
+            onClick={onFixAll}
+            className="btn-bouncy w-full py-2.5 px-4 rounded-2xl bg-slate-900 text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-sm"
+          >
+            <Wand2 className="w-4 h-4 text-emerald-400" />
+            <span>Fix All Issues</span>
+          </button>
         )}
 
         <div className="flex gap-2 pt-1">

@@ -3,6 +3,7 @@ import {
   ArrowRight,
   BookOpen,
   Copy,
+  CopyPlus,
   Download,
   FileText,
   FolderOpen,
@@ -21,6 +22,7 @@ interface VaultScreenProps {
   currentPaperId: string;
   onOpenPaper: (paper: ExamPaper) => void;
   onDuplicatePaper: (paper: ExamPaper) => void;
+  onCloneRetestPaper?: (paper: ExamPaper) => void;
   onDeletePaper: (id: string) => void;
   onCreateNew: () => void;
   onInsertBankQuestion?: (entry: BankQuestion) => void;
@@ -36,6 +38,7 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
   currentPaperId,
   onOpenPaper,
   onDuplicatePaper,
+  onCloneRetestPaper,
   onDeletePaper,
   onCreateNew,
   onBackupVault,
@@ -44,6 +47,7 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
 }) => {
   const [schoolFilter, setSchoolFilter] = useState<string>('ALL');
   const [classFilter, setClassFilter] = useState<string>('ALL');
+  const [subjectFilter, setSubjectFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
 
   const schoolList = useMemo(
@@ -64,18 +68,36 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
     [papers, schoolFilter]
   );
 
+  const subjectList = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          papers
+            .filter(
+              (p) =>
+                (schoolFilter === 'ALL' || p.meta.schoolName === schoolFilter) &&
+                (classFilter === 'ALL' || p.meta.className === classFilter)
+            )
+            .map((p) => p.meta.subject)
+            .filter(Boolean)
+        )
+      ),
+    [papers, schoolFilter, classFilter]
+  );
+
   const filteredPapers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return papers.filter((p) => {
       if (schoolFilter !== 'ALL' && p.meta.schoolName !== schoolFilter) return false;
       if (classFilter !== 'ALL' && p.meta.className !== classFilter) return false;
+      if (subjectFilter !== 'ALL' && p.meta.subject !== subjectFilter) return false;
       if (q) {
         const hay = `${p.meta.schoolName} ${p.meta.className} ${p.meta.subject} ${p.meta.examName} ${p.meta.setCode || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [papers, schoolFilter, classFilter, searchQuery]);
+  }, [papers, schoolFilter, classFilter, subjectFilter, searchQuery]);
 
   const handleRestoreFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -125,11 +147,11 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
             }}
             className="btn-bouncy py-2.5 px-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-extrabold flex items-center justify-center gap-1.5"
           >
-            <Download className="w-3.5 h-3.5 text-emerald-600" /> Backup All
+            <Download className="w-3.5 h-3.5 text-emerald-600" /> Export Full Backup
           </button>
 
           <label className="btn-bouncy cursor-pointer py-2.5 px-3 rounded-2xl bg-white border border-slate-200 text-slate-700 text-xs font-extrabold flex items-center justify-center gap-1.5">
-            <Upload className="w-3.5 h-3.5 text-sky-500" /> Restore JSON
+            <Upload className="w-3.5 h-3.5 text-sky-500" /> Restore Backup
             <input
               type="file"
               accept=".json,application/json"
@@ -149,7 +171,7 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search subject, class, exam, or set..."
+              placeholder="Search saved papers by title, class, subject..."
               className="glass-input w-full rounded-2xl pl-9 pr-3.5 py-2.5 text-xs font-semibold"
             />
           </div>
@@ -190,33 +212,59 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
             </div>
           )}
 
-          {classList.length > 1 && (
+          {(classList.length > 1 || subjectList.length > 1) && (
             <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
               <button
                 type="button"
-                onClick={() => setClassFilter('ALL')}
+                onClick={() => {
+                  hapticTap();
+                  setClassFilter('ALL');
+                  setSubjectFilter('ALL');
+                }}
                 className={`btn-bouncy shrink-0 px-3 py-1 rounded-full text-[10.5px] font-bold border ${
-                  classFilter === 'ALL'
-                    ? 'bg-emerald-500 text-white border-emerald-500'
+                  classFilter === 'ALL' && subjectFilter === 'ALL'
+                    ? 'bg-slate-900 text-white border-slate-900'
                     : 'bg-white text-slate-600 border-slate-200'
                 }`}
               >
-                All Classes
+                All
               </button>
-              {classList.map((cls) => (
-                <button
-                  key={cls}
-                  type="button"
-                  onClick={() => setClassFilter(cls)}
-                  className={`btn-bouncy shrink-0 px-3 py-1 rounded-full text-[10.5px] font-bold border ${
-                    classFilter === cls
-                      ? 'bg-emerald-500 text-white border-emerald-500'
-                      : 'bg-white text-slate-600 border-slate-200'
-                  }`}
-                >
-                  {cls}
-                </button>
-              ))}
+              {classList.length > 1 &&
+                classList.map((cls) => (
+                  <button
+                    key={`cls-${cls}`}
+                    type="button"
+                    onClick={() => {
+                      hapticTap();
+                      setClassFilter(classFilter === cls ? 'ALL' : cls);
+                    }}
+                    className={`btn-bouncy shrink-0 px-3 py-1 rounded-full text-[10.5px] font-bold border ${
+                      classFilter === cls
+                        ? 'bg-emerald-500 text-white border-emerald-500'
+                        : 'bg-white text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {cls}
+                  </button>
+                ))}
+              {subjectList.length > 1 &&
+                subjectList.map((sub) => (
+                  <button
+                    key={`sub-${sub}`}
+                    type="button"
+                    onClick={() => {
+                      hapticTap();
+                      setSubjectFilter(subjectFilter === sub ? 'ALL' : sub);
+                    }}
+                    className={`btn-bouncy shrink-0 px-3 py-1 rounded-full text-[10.5px] font-bold border ${
+                      subjectFilter === sub
+                        ? 'bg-sky-500 text-white border-sky-500'
+                        : 'bg-white text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {sub}
+                  </button>
+                ))}
             </div>
           )}
         </div>
@@ -224,11 +272,46 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
 
       {/* Saved Papers List */}
       {filteredPapers.length === 0 ? (
-        <div className="liquid-surface rounded-[26px] p-6 text-center space-y-2">
-          <FileText className="w-8 h-8 text-slate-300 mx-auto" />
-          <div className="text-xs font-extrabold text-slate-600">
-            {papers.length === 0 ? 'No saved exam papers yet' : 'No papers match your filter'}
+        <div className="liquid-surface rounded-[28px] p-6 text-center space-y-3">
+          <div className="w-12 h-12 rounded-2xl bg-sky-50 text-sky-600 flex items-center justify-center mx-auto">
+            <FileText className="w-6 h-6" />
           </div>
+          <div className="space-y-1">
+            <div className="text-sm font-extrabold text-slate-900">
+              {papers.length === 0 ? 'No Saved Papers Yet' : 'No Papers Match Your Filter'}
+            </div>
+            <p className="text-xs text-slate-500 leading-relaxed max-w-xs mx-auto">
+              {papers.length === 0
+                ? 'Papers you create or edit are saved automatically here for quick re-printing.'
+                : 'Clear your search text or switch back to all classes.'}
+            </p>
+          </div>
+          {papers.length === 0 ? (
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap();
+                onCreateNew();
+              }}
+              className="btn-bouncy px-5 py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm"
+            >
+              <Plus className="w-4 h-4" /> Create First Paper
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap();
+                setSearchQuery('');
+                setSchoolFilter('ALL');
+                setClassFilter('ALL');
+                setSubjectFilter('ALL');
+              }}
+              className="btn-bouncy px-4 py-2 rounded-full bg-slate-900 text-white text-[11px] font-extrabold"
+            >
+              Reset Filters
+            </button>
+          )}
         </div>
       ) : (
         <div className="space-y-2.5">
@@ -284,7 +367,22 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-slate-200/60">
+                <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-slate-200/60 flex-wrap">
+                  {onCloneRetestPaper && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        hapticTap();
+                        onCloneRetestPaper(p);
+                      }}
+                      className="btn-bouncy px-3 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-800 text-[11px] font-extrabold flex items-center gap-1"
+                    >
+                      <CopyPlus className="w-3.5 h-3.5 text-indigo-600" />
+                      {p.meta.setCode ? 'Next Set' : 'Retest'}
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={(e) => {

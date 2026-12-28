@@ -10,6 +10,8 @@ import {
   X,
 } from 'lucide-react';
 import { hapticSuccess, hapticTap } from '../lib/haptics';
+import { useBackHandler } from '../hooks/useBackHandler';
+import { useSheetSwipeDismiss } from '../hooks/useSheetSwipeDismiss';
 import {
   generateMarkingSchemeHtml,
   generateStudyNotesHtml,
@@ -43,6 +45,13 @@ export const HandoutsModal: React.FC<HandoutsModalProps> = ({
   // Marking Scheme options
   const [rubricSteps, setRubricSteps] = useState(true);
   const [rubricNotesCol, setRubricNotesCol] = useState(true);
+
+  const swipe = useSheetSwipeDismiss({
+    onDismiss: onClose,
+    threshold: 80,
+  });
+
+  useBackHandler(isOpen, onClose);
 
   if (!isOpen) return null;
 
@@ -105,13 +114,23 @@ export const HandoutsModal: React.FC<HandoutsModalProps> = ({
   return (
     <div
       onClick={onClose}
-      className="no-print fixed inset-0 z-[85] bg-slate-900/40 backdrop-blur-md flex items-end sm:items-center justify-center p-2 sm:p-4"
+      style={{
+        ...swipe.backdropStyle,
+        paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))',
+      }}
+      className="no-print fixed inset-0 z-[85] bg-slate-900/40 backdrop-blur-md flex items-end sm:items-center justify-center p-2 sm:p-4 animate-backdrop-in"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="glass-sheet w-full max-w-md rounded-[32px] flex flex-col max-h-[90vh] overflow-hidden animate-sheet-up"
+        style={swipe.sheetStyle}
+        className={`glass-sheet w-full max-w-md rounded-[32px] flex flex-col max-h-[90vh] overflow-hidden ${
+          swipe.dragY === 0 && !swipe.isClosing ? 'animate-sheet-up' : ''
+        }`}
       >
-        <div className="p-4 pb-3 border-b border-slate-200/70 shrink-0 space-y-2.5">
+        <div
+          {...swipe.handleProps}
+          className="p-4 pb-3 border-b border-slate-200/70 shrink-0 space-y-2.5 touch-none select-none"
+        >
           <div className="w-10 h-1.5 rounded-full bg-slate-300/80 mx-auto" />
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
@@ -125,7 +144,8 @@ export const HandoutsModal: React.FC<HandoutsModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="btn-bouncy w-8 h-8 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center shrink-0"
+              aria-label="Close"
+              className="btn-bouncy w-9 h-9 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center shrink-0"
             >
               <X className="w-4 h-4" />
             </button>

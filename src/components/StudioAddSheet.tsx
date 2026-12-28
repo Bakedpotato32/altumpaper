@@ -1,6 +1,18 @@
 import React from 'react';
-import { Pencil, Plus, Shapes, Sparkles, X } from 'lucide-react';
+import {
+  AlignLeft,
+  CheckSquare,
+  CircleDot,
+  FileText,
+  Pencil,
+  Plus,
+  Shapes,
+  Sparkles,
+  TextCursorInput,
+  X,
+} from 'lucide-react';
 import { hapticTap } from '../lib/haptics';
+import type { QuickBlankType } from '../lib/paperHelpers';
 import { LiquidSheet } from './LiquidSheet';
 
 interface StudioAddSheetProps {
@@ -9,7 +21,21 @@ interface StudioAddSheetProps {
   onAddDiagram: () => void;
   onAddPrimaryActivity: () => void;
   onAddBlankQuestion: () => void;
+  onQuickAddTemplate?: (type: QuickBlankType) => void;
 }
+
+const QUICK_TEMPLATES: {
+  type: QuickBlankType;
+  label: string;
+  icon: React.FC<{ className?: string }>;
+  tone: string;
+}[] = [
+  { type: 'mcq', label: 'MCQ', icon: CircleDot, tone: 'text-sky-600 bg-sky-50 border-sky-200' },
+  { type: 'fill', label: 'Fill Blank', icon: TextCursorInput, tone: 'text-emerald-600 bg-emerald-50 border-emerald-200' },
+  { type: 'tf', label: 'True/False', icon: CheckSquare, tone: 'text-violet-600 bg-violet-50 border-violet-200' },
+  { type: 'short', label: 'Short Q', icon: AlignLeft, tone: 'text-amber-600 bg-amber-50 border-amber-200' },
+  { type: 'long', label: 'Long Q', icon: FileText, tone: 'text-rose-600 bg-rose-50 border-rose-200' },
+];
 
 export const StudioAddSheet: React.FC<StudioAddSheetProps> = ({
   isOpen,
@@ -17,6 +43,7 @@ export const StudioAddSheet: React.FC<StudioAddSheetProps> = ({
   onAddDiagram,
   onAddPrimaryActivity,
   onAddBlankQuestion,
+  onQuickAddTemplate,
 }) => {
   if (!isOpen) return null;
 
@@ -51,11 +78,36 @@ export const StudioAddSheet: React.FC<StudioAddSheetProps> = ({
         <button
           type="button"
           onClick={onClose}
-          className="btn-bouncy w-8 h-8 rounded-full glass-pill text-slate-600 flex items-center justify-center"
+          aria-label="Close"
+          className="btn-bouncy w-9 h-9 rounded-full glass-pill text-slate-600 flex items-center justify-center shrink-0"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
+
+      {onQuickAddTemplate && (
+        <div className="space-y-1.5">
+          <div className="text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500 px-0.5">
+            Quick Add Blank Question
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {QUICK_TEMPLATES.map((tpl) => {
+              const Icon = tpl.icon;
+              return (
+                <button
+                  key={tpl.type}
+                  type="button"
+                  onClick={() => runAdd(() => onQuickAddTemplate(tpl.type))}
+                  className={`btn-bouncy flex items-center gap-1.5 px-3 py-2 rounded-2xl border text-[11px] font-extrabold shadow-xs ${tpl.tone}`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{tpl.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <div className="space-y-2">
         <button

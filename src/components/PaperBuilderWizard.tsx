@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { LiquidSegment } from './LiquidSegment';
+import { useBackHandler } from '../hooks/useBackHandler';
 import {
   ArrowLeft,
   ArrowRight,
@@ -31,6 +32,7 @@ import {
 } from '../lib/chapterBank';
 import type { ChapterSummary } from '../lib/chapterBank';
 import { hapticSuccess, hapticTap } from '../lib/haptics';
+import { showUndoSnackbar } from '../lib/toast';
 import { rememberCustomSubject } from '../lib/storage';
 import { SubjectPicker } from './SubjectPicker';
 import { QuickHeaderSheet } from './QuickHeaderSheet';
@@ -120,16 +122,12 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
   const [step, setStep] = useState<1 | 2>(1);
 
   const resolveInitialSubject = () => {
-    const bookSub = selectedChapters[0]?.subject || defaultMeta.subject || 'Science';
     const metaSub = (defaultMeta.subject || '').trim();
-    if (
-      metaSub &&
-      metaSub.toLowerCase() !== 'science' &&
-      metaSub.toLowerCase() !== bookSub.trim().toLowerCase()
-    ) {
-      return metaSub;
-    }
-    return bookSub;
+    const bookSub = (selectedChapters[0]?.subject || '').trim();
+    // Always preserve the teacher's explicitly configured header subject first
+    // (including custom subjects like E.V.S, G.K., Computer, Sanskrit, Science, etc.)
+    if (metaSub) return metaSub;
+    return bookSub || 'Science';
   };
 
   // Step 1: Paper Setup State
@@ -373,7 +371,7 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
     setStep(1);
     setSchoolName(defaultMeta.schoolName);
     setSchoolAddress(defaultMeta.address || '');
-    setPaperClassName(selectedChapters[0]?.className || defaultMeta.className || 'Class 7');
+    setPaperClassName((defaultMeta.className || '').trim() || selectedChapters[0]?.className || 'Class 7');
     setPaperSubject(resolveInitialSubject());
     setExamName(defaultMeta.examName || 'Unit Test - 1');
     setPaperSession(defaultMeta.session || '2026-27');
@@ -480,6 +478,8 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
 
   const autoTotalMarks = getBlueprintTotalMarks(autoRows);
   const autoTotalQs = autoRows.reduce((s, r) => s + r.count, 0);
+
+  useBackHandler(Boolean(mode && selectedChapters.length > 0), onClose);
 
   if (!mode || selectedChapters.length === 0) return null;
 
@@ -689,10 +689,11 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                     hapticTap();
                     setShowQuickHeader(true);
                   }}
-                  className="mt-0.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full glass-nav-pill text-slate-800 text-[10.5px] font-extrabold max-w-full"
+                  className="btn-bouncy mt-0.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full glass-nav-pill text-slate-800 text-[10.5px] font-extrabold max-w-full"
                 >
-                  <PenLine className="w-2.5 h-2.5 text-sky-600 shrink-0" />
+                  <PenLine className="w-3 h-3 text-sky-600 shrink-0" />
                   <span className="truncate">
+                    {schoolName ? `${schoolName.split(' ').slice(0, 2).join(' ')} • ` : ''}
                     {primaryBookLabel} • {examName} ({targetMarks}m)
                   </span>
                 </button>
@@ -701,7 +702,8 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="btn-bouncy w-8 h-8 rounded-full glass-pill text-slate-700 flex items-center justify-center shrink-0"
+              aria-label="Close"
+              className="btn-bouncy w-9 h-9 rounded-full glass-pill text-slate-700 flex items-center justify-center shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -752,6 +754,50 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                 </div>
               </div>
             )}
+
+            {/* 1-Tap Quick Exam Recipes (Indian School Standards) */}
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-extrabold text-slate-500 ml-1">
+                Quick Exam Recipes
+              </label>
+              <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+                {(
+                  [
+                    { id: 'r-20', label: '20m Class Test', exam: 'Class Test', marks: 20, time: '45 Mins', vibe: 'compact' as PaperVibe },
+                    { id: 'r-40', label: '40m Monthly Test', exam: 'Monthly Test', marks: 40, time: '1 Hr 30 Mins', vibe: 'balanced' as PaperVibe },
+                    { id: 'r-50', label: '50m Unit Test', exam: 'Unit Test', marks: 50, time: '1 Hr 30 Mins', vibe: 'balanced' as PaperVibe },
+                    { id: 'r-80', label: '80m Term Exam', exam: 'Half-Yearly Examination', marks: 80, time: '2 Hrs 30 Mins', vibe: 'balanced' as PaperVibe },
+                    { id: 'r-100', label: '100m Annual / Board', exam: 'Annual Examination', marks: 100, time: '3 Hrs', vibe: 'senior' as PaperVibe },
+                  ]
+                ).map((rec) => {
+                  const isActive =
+                    targetMarks === rec.marks &&
+                    examName.trim().toLowerCase() === rec.exam.toLowerCase();
+                  return (
+                    <button
+                      key={rec.id}
+                      type="button"
+                      onClick={() => {
+                        hapticTap();
+                        setActivePresetId(rec.id);
+                        setExamName(rec.exam);
+                        setTargetMarks(rec.marks);
+                        setTargetMarksInput(String(rec.marks));
+                        setExamTime(rec.time);
+                        setPaperVibe(rec.vibe);
+                      }}
+                      className={`btn-bouncy shrink-0 px-3 py-1.5 rounded-full text-[11px] font-extrabold border ${
+                        isActive
+                          ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                          : 'bg-white text-slate-700 border-slate-200'
+                      }`}
+                    >
+                      {rec.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
             {/* 1-Tap Presets */}
             <div className="space-y-1.5">
@@ -1125,6 +1171,13 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                   </button>
                 ))}
               </div>
+              <p className="text-[10px] font-semibold text-slate-500 px-1 leading-snug">
+                {balanceMode === 'full-smart'
+                  ? 'Picks realistic question counts and clean marks to hit your exact target.'
+                  : balanceMode === 'auto-marks'
+                  ? 'Keeps your exact question counts and adjusts marks per question to match target.'
+                  : 'Keeps your marks per question and picks balanced counts to match target.'}
+              </p>
 
               {/* Row 3: Paper Vibe + Whole Marks Only */}
               <div className="flex items-center justify-between gap-1.5 overflow-x-auto">
@@ -1349,9 +1402,9 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                                 balanceMode !== 'auto-marks'
                               );
                             }}
-                            className="w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center"
+                            className="btn-bouncy w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center"
                           >
-                            <Minus className="w-3 h-3" />
+                            <Minus className="w-3.5 h-3.5" />
                           </button>
                           <span className="w-6 text-center text-xs font-extrabold">
                             {row.count}
@@ -1370,9 +1423,9 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                                 balanceMode !== 'auto-marks'
                               );
                             }}
-                            className="w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center"
+                            className="btn-bouncy w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center"
                           >
-                            <Plus className="w-3 h-3" />
+                            <Plus className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </div>
@@ -1389,9 +1442,9 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                                 marksEach: Math.max(minMark, Number((r.marksEach - markStep).toFixed(1))),
                               }));
                             }}
-                            className="w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center"
+                            className="btn-bouncy w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center"
                           >
-                            <Minus className="w-3 h-3" />
+                            <Minus className="w-3.5 h-3.5" />
                           </button>
                           <span className="w-7 text-center text-xs font-extrabold text-emerald-700">
                             {formatMarksValue(row.marksEach)}
@@ -1405,9 +1458,9 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                                 marksEach: Math.min(20, Number((r.marksEach + markStep).toFixed(1))),
                               }));
                             }}
-                            className="w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center"
+                            className="btn-bouncy w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center"
                           >
-                            <Plus className="w-3 h-3" />
+                            <Plus className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </div>
@@ -1458,9 +1511,9 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                                   balanceMode !== 'auto-marks'
                                 );
                               }}
-                              className="w-5 h-5 rounded-md bg-white text-emerald-800 flex items-center justify-center"
+                              className="btn-bouncy w-8 h-8 rounded-lg bg-white text-emerald-800 flex items-center justify-center"
                             >
-                              <Minus className="w-2.5 h-2.5" />
+                              <Minus className="w-3 h-3" />
                             </button>
                             <span className="text-[10.5px] font-extrabold text-emerald-900 px-1">
                               {row.attemptCount}/{row.count}
@@ -1482,9 +1535,9 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                                   balanceMode !== 'auto-marks'
                                 );
                               }}
-                              className="w-5 h-5 rounded-md bg-white text-emerald-800 flex items-center justify-center"
+                              className="btn-bouncy w-8 h-8 rounded-lg bg-white text-emerald-800 flex items-center justify-center"
                             >
-                              <Plus className="w-2.5 h-2.5" />
+                              <Plus className="w-3 h-3" />
                             </button>
                           </div>
                         )}
@@ -1693,8 +1746,18 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                         type="button"
                         onClick={() => {
                           hapticTap();
+                          const prevIds = [...pickedIds];
+                          const prevMarks = { ...marksByBankId };
                           setPickedIds([]);
                           setMarksByBankId({});
+                          showUndoSnackbar(
+                            `Cleared ${prevIds.length} picked question${prevIds.length === 1 ? '' : 's'}`,
+                            () => {
+                              hapticTap();
+                              setPickedIds(prevIds);
+                              setMarksByBankId(prevMarks);
+                            }
+                          );
                         }}
                         className="ml-auto px-2.5 py-1.5 rounded-full bg-rose-500/15 border border-rose-200 text-rose-700 text-[10.5px] font-extrabold"
                       >
@@ -1865,8 +1928,30 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
             {/* Scrollable Question Cards */}
             <div className="p-3.5 space-y-2 overflow-y-auto flex-1">
               {manualFilteredPool.length === 0 ? (
-                <div className="py-8 text-center text-xs font-bold text-slate-400">
-                  No questions match your filter.
+                <div className="glass-card rounded-[24px] p-6 text-center space-y-2.5 my-2">
+                  <div className="w-10 h-10 rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center mx-auto">
+                    <Search className="w-5 h-5" />
+                  </div>
+                  <div className="text-xs font-extrabold text-slate-800">
+                    No matching questions found
+                  </div>
+                  <p className="text-[11px] font-semibold text-slate-500">
+                    Try clearing your search or switching chapter / difficulty filters.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      hapticTap();
+                      setManualSearch('');
+                      setManualChapterFilter('ALL');
+                      setManualTypeFilter('ALL');
+                      setManualStarredOnly(false);
+                      setManualDiffFilter('ALL');
+                    }}
+                    className="btn-bouncy px-4 py-2 rounded-full bg-slate-900 text-white text-[11px] font-extrabold"
+                  >
+                    Reset Filters
+                  </button>
                 </div>
               ) : (
                 manualFilteredPool.map((entry, idx) => {
@@ -2035,19 +2120,19 @@ export const PaperBuilderWizard: React.FC<PaperBuilderWizardProps> = ({
                             <button
                               type="button"
                               onClick={(e) => adjustPickedMark(entry, -0.5, e)}
-                              className="w-7 h-7 rounded-lg bg-white border border-emerald-300 text-emerald-800 flex items-center justify-center"
+                              className="btn-bouncy w-9 h-9 rounded-xl bg-white border border-emerald-300 text-emerald-800 flex items-center justify-center"
                             >
-                              <Minus className="w-3 h-3" />
+                              <Minus className="w-3.5 h-3.5" />
                             </button>
-                            <span className="w-8 text-center text-xs font-extrabold text-emerald-900">
+                            <span className="w-9 text-center text-xs font-extrabold text-emerald-900">
                               {formatMarksValue(activeMark)}m
                             </span>
                             <button
                               type="button"
                               onClick={(e) => adjustPickedMark(entry, 0.5, e)}
-                              className="w-7 h-7 rounded-lg bg-white border border-emerald-300 text-emerald-800 flex items-center justify-center"
+                              className="btn-bouncy w-9 h-9 rounded-xl bg-white border border-emerald-300 text-emerald-800 flex items-center justify-center"
                             >
-                              <Plus className="w-3 h-3" />
+                              <Plus className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         </div>

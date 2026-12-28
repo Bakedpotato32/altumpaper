@@ -62,7 +62,8 @@ export const ExportHubSheet: React.FC<ExportHubSheetProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="btn-bouncy w-8 h-8 rounded-full glass-pill text-slate-600 flex items-center justify-center shrink-0"
+            aria-label="Close"
+            className="btn-bouncy w-9 h-9 rounded-full glass-pill text-slate-600 flex items-center justify-center shrink-0"
           >
             <X className="w-4 h-4" />
           </button>

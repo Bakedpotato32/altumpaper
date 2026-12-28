@@ -102,3 +102,163 @@ export function runPreflightCheck(paper: ExamPaper): PreflightIssue[] {
 
   return issues;
 }
+
+/**
+ * Collapses accidental double/multiple spaces while preserving LaTeX ($...$) blocks and line breaks.
+ */
+function cleanTextPreservingMath(raw: string): string {
+  if (!raw) return raw;
+  const parts = raw.split(/(\$[^$]*\$)/g);
+  return parts
+    .map((part) => {
+      if (part.startsWith('$') && part.endsWith('$')) return part;
+      return part
+        .split('\n')
+        .map((line) => line.replace(/[ \t]{2,}/g, ' ').trim())
+        .join('\n');
+    })
+    .join('')
+    .trim();
+}
+
+/**
+ * Strips redundant manual option prefixes like "(a) (i) Sparrow" or "(b) Sparrow".
+ */
+function stripDuplicateMcqPrefix(opt: string): string {
+  let cleaned = cleanTextPreservingMath(opt);
+  // Strip stacked prefixes at the start (e.g. "(a) (i) ", "a) b. ", "(1) ")
+  const prefixRe = /^(?:\([a-dA-DiIvVxX0-9]{1,3}\)|[a-dA-D][.)]|[0-9]{1,2}[.)])\s+/;
+  let guard = 0;
+  while (prefixRe.test(cleaned) && guard < 3) {
+    cleaned = cleaned.replace(prefixRe, '').trim();
+    guard += 1;
+  }
+  return cleaned;
+}
+
+export interface AutoFixResult {
+  paper: ExamPaper;
+  changes: string[];
+  totalFixes: number;
+}
+
+/**
+ * Safely fixes common print/formatting issues in one pass:
+ * - Trims stray whitespace & collapses double spaces (preserving LaTeX $...$ and newlines)
+ * - Removes completely empty sections (0 questions)
+ * - Strips redundant manual prefixes inside MCQ options
+ * - Syncs header maxMarks to actual total paper marks
+ */
+export function autoFixPaperForPrint(paper: ExamPaper): AutoFixResult {
+  const cloned: ExamPaper = JSON.parse(JSON.stringify(paper));
+  const changes: string[] = [];
+  let textCleanCount = 0;
+  let mcqPrefixCount = 0;
+  let emptySecRemoved = 0;
+
+  const nonEmptySections = cloned.sections.filter((sec) => {
+    const hasQs = Array.isArray(sec.questions) && sec.questions.length > 0;
+    if (!hasQs && cloned.sections.length > 1) {
+      emptySecRemoved += 1;
+      return false;
+    }
+    return true;
+  });
+  cloned.sections = nonEmptySections.length > 0 ? nonEmptySections : cloned.sections;
+  if (emptySecRemoved > 0) {
+    changes.push(`removed ${emptySecRemoved} empty section${emptySecRemoved > 1 ? 's' : ''}`);
+  }
+
+  cloned.sections.forEach((sec) => {
+    const cleanTitle = cleanTextPreservingMath(sec.title || '');
+    if (cleanTitle !== (sec.title || '')) {
+      sec.title = cleanTitle;
+      textCleanCount += 1;
+    }
+    if (sec.instruction) {
+      const cleanInst = cleanTextPreservingMath(sec.instruction);
+      if (cleanInst !== sec.instruction) {
+        sec.instruction = cleanInst;
+        textCleanCount += 1;
+      }
+    }
+
+    sec.questions.forEach((q) => {
+      const cText = cleanTextPreservingMath(q.text || '');
+      if (cText !== (q.text || '')) {
+        q.text = cText;
+        textCleanCount += 1;
+      }
+      if (q.assertionText) {
+        const ca = cleanTextPreservingMath(q.assertionText);
+        if (ca !== q.assertionText) {
+          q.assertionText = ca;
+          textCleanCount += 1;
+        }
+      }
+      if (q.reasonText) {
+        const cr = cleanTextPreservingMath(q.reasonText);
+        if (cr !== q.reasonText) {
+          q.reasonText = cr;
+          textCleanCount += 1;
+        }
+      }
+      if (q.passageText) {
+        const cp = cleanTextPreservingMath(q.passageText);
+        if (cp !== q.passageText) {
+          q.passageText = cp;
+          textCleanCount += 1;
+        }
+      }
+      if (q.answer) {
+        const cAns = cleanTextPreservingMath(q.answer);
+        if (cAns !== q.answer) {
+          q.answer = cAns;
+          textCleanCount += 1;
+        }
+      }
+      if (Array.isArray(q.subParts)) {
+        q.subParts = q.subParts.map((sp) => {
+          const cs = cleanTextPreservingMath(sp);
+          if (cs !== sp) textCleanCount += 1;
+          return cs;
+        });
+      }
+      if (q.type === 'mcq' && Array.isArray(q.options)) {
+        q.options = q.options.map((opt) => {
+          const stripped = stripDuplicateMcqPrefix(opt);
+          if (stripped !== opt) {
+            if (stripped !== cleanTextPreservingMath(opt)) {
+              mcqPrefixCount += 1;
+            } else {
+              textCleanCount += 1;
+            }
+          }
+          return stripped;
+        });
+      }
+    });
+  });
+
+  if (textCleanCount > 0) {
+    changes.push(`cleaned spacing (${textCleanCount})`);
+  }
+  if (mcqPrefixCount > 0) {
+    changes.push(`cleaned ${mcqPrefixCount} MCQ prefix${mcqPrefixCount > 1 ? 'es' : ''}`);
+  }
+
+  const actualMarks = calculatePaperMarks(cloned);
+  let marksSynced = false;
+  if (actualMarks !== cloned.meta.maxMarks) {
+    cloned.meta.maxMarks = actualMarks;
+    marksSynced = true;
+    changes.push(`synced marks to ${actualMarks}`);
+  }
+
+  const totalFixes = emptySecRemoved + textCleanCount + mcqPrefixCount + (marksSynced ? 1 : 0);
+  return { paper: cloned, changes, totalFixes };
+}
+
+export function hasAutoFixableIssues(paper: ExamPaper): boolean {
+  return autoFixPaperForPrint(paper).totalFixes > 0;
+}
